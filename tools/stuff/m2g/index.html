@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Motion Graphics Generator</title>
+  <meta name="description" content="Free motion graphics generator by Mahdi Yasser. Create animated titles, countdowns, counters, lower thirds and more, then export MP4 up to 1080p.">
+  <meta name="author" content="Mahdi Yasser">
+  <meta name="theme-color" content="#0f1218">
+  <meta property="og:title" content="Motion Graphics Generator by Mahdi Yasser">
+  <meta property="og:description" content="Pick a tool, preview it live, and export an MP4 up to 1080p.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://mahdiyasser.com/tools/stuff/m2g/">
+  <meta property="og:image" content="https://mahdiyasser.com/tools/stuff/m2g/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://mahdiyasser.com/tools/stuff/m2g/og.png">
+  <link rel="canonical" href="https://mahdiyasser.com/tools/stuff/m2g/">
+  <link rel="icon" type="image/png" href="./favicon.png">
+  <link rel="apple-touch-icon" href="./favicon.png">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <header class="topbar">
+    <button id="menu-toggle" class="icon-btn" aria-label="Toggle menu">
+      <i class="fa-solid fa-bars"></i>
+    </button>
+    <a class="brand" href="#">
+      <span class="brand-mark"><i class="fa-solid fa-film"></i></span>
+      <span class="brand-text">
+        <b>Motion Graphics Generator</b>
+        <small>by Mahdi Yasser</small>
+      </span>
+    </a>
+    <a class="topbar-author" href="https://mahdiyasser.com" target="_blank" rel="noopener" title="Mahdi Yasser">
+      <img src="https://mahdiyasser.com/favicon.ico" alt="Mahdi Yasser">
+      <span>Mahdi Yasser</span>
+    </a>
+  </header>
+
+  <div class="layout">
+
+    <aside id="sidebar" class="sidebar">
+      <div class="search">
+        <i class="fa-solid fa-magnifying-glass"></i>
+        <input type="text" id="search" placeholder="Search tools...">
+      </div>
+
+      <button class="nav-item" data-id="">
+        <i class="fa-solid fa-house"></i>
+        <span>All tools</span>
+      </button>
+
+      <nav id="nav"></nav>
+
+      <div class="creator">
+        <div class="creator-head">
+          <img src="https://mahdiyasser.com/favicon.ico" alt="Mahdi Yasser">
+          <div>
+            <b>Mahdi Yasser</b>
+            <small>Creator of this tool</small>
+          </div>
+        </div>
+        <div class="socials">
+          <a href="https://mahdiyasser.com" target="_blank" rel="noopener"><i class="fa-solid fa-globe"></i><span>mahdiyasser.com</span></a>
+          <a href="https://instagram.com/mahdiyasser1" target="_blank" rel="noopener"><i class="fa-brands fa-instagram"></i><span>@mahdiyasser1</span></a>
+          <a href="https://github.com/Mahdiyasser" target="_blank" rel="noopener"><i class="fa-brands fa-github"></i><span>Mahdiyasser</span></a>
+          <a href="mailto:mahdi@mahdiyasser.com"><i class="fa-solid fa-envelope"></i><span>mahdi@mahdiyasser.com</span></a>
+        </div>
+      </div>
+    </aside>
+
+    <div class="content">
+
+      <main id="home">
+        <div class="hero">
+          <h2>What do you want to make?</h2>
+          <p>Choose a tool, watch the live preview, then export an MP4 up to 1080p.</p>
+        </div>
+        <div id="cards"></div>
+      </main>
+
+      <main id="studio" hidden>
+
+        <div class="studio-head">
+          <span class="icon-tile"><i id="tool-icon"></i></span>
+          <div>
+            <h2 id="tool-name"></h2>
+            <p id="tool-desc"></p>
+          </div>
+        </div>
+
+        <div class="studio-body">
+
+          <section class="card">
+            <div class="stage">
+              <canvas id="preview"></canvas>
+            </div>
+            <div class="player">
+              <button id="play"><i class="fa-solid fa-pause"></i> Pause</button>
+              <input type="range" id="scrub" min="0" max="500" value="0">
+              <small id="time">0.0 / 5.0s</small>
+            </div>
+          </section>
+
+          <aside class="card">
+            <div id="fields"></div>
+
+            <div class="row">
+              <div>
+                <label for="color">Color</label>
+                <input type="color" id="color" value="#22d3ee">
+              </div>
+              <div>
+                <label for="bg">Background color</label>
+                <input type="color" id="bg" value="#0f172a">
+              </div>
+            </div>
+
+            <div class="row">
+              <div>
+                <label for="ratio">Ratio</label>
+                <select id="ratio">
+                  <option>16:9</option>
+                  <option>9:16</option>
+                  <option>1:1</option>
+                  <option>4:5</option>
+                </select>
+              </div>
+              <div>
+                <label for="duration">Duration (sec)</label>
+                <input type="number" id="duration" value="5" min="2" step="0.5">
+              </div>
+            </div>
+
+            <label for="image-url">Image (optional, link or upload)</label>
+            <input type="text" id="image-url" placeholder="Paste an image link (https://...)">
+            <div class="image-actions">
+              <button type="button" id="image-upload"><i class="fa-solid fa-upload"></i> Upload image</button>
+              <button type="button" id="image-clear" aria-label="Remove image"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <input type="file" id="image-file" accept="image/*" hidden>
+            <div id="image-note"></div>
+
+            <label for="quality">Quality</label>
+            <select id="quality">
+              <option value="480">480p</option>
+              <option value="720">720p</option>
+              <option value="1080" selected>1080p</option>
+            </select>
+
+            <button id="export"><i class="fa-solid fa-download"></i> Export MP4</button>
+            <div class="progress"><i id="progress-bar"></i></div>
+            <div id="status"></div>
+          </aside>
+
+        </div>
+      </main>
+
+      <footer class="footer">
+        <div class="footer-author">
+          <img src="https://mahdiyasser.com/favicon.ico" alt="Mahdi Yasser">
+          <span>Made by <b>Mahdi Yasser</b></span>
+        </div>
+        <div class="socials socials-row">
+          <a href="https://mahdiyasser.com" target="_blank" rel="noopener"><i class="fa-solid fa-globe"></i><span>mahdiyasser.com</span></a>
+          <a href="https://instagram.com/mahdiyasser1" target="_blank" rel="noopener"><i class="fa-brands fa-instagram"></i><span>@mahdiyasser1</span></a>
+          <a href="https://github.com/Mahdiyasser" target="_blank" rel="noopener"><i class="fa-brands fa-github"></i><span>Mahdiyasser</span></a>
+          <a href="mailto:mahdi@mahdiyasser.com"><i class="fa-solid fa-envelope"></i><span>mahdi@mahdiyasser.com</span></a>
+        </div>
+      </footer>
+
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>

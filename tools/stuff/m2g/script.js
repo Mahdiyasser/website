@@ -64,6 +64,10 @@ const dom = {
 
   home: $('home'),
   cards: $('cards'),
+  heroForm: $('hero-form'),
+  heroInput: $('hero-input'),
+  heroChips: $('hero-chips'),
+  heroResult: $('hero-result'),
   studio: $('studio'),
   toolIcon: $('tool-icon'),
   toolName: $('tool-name'),
@@ -86,6 +90,7 @@ const dom = {
   imageUpload: $('image-upload'),
   imageClear: $('image-clear'),
   imageNote: $('image-note'),
+  imageField: $('image-field'),
 
   exportButton: $('export'),
   progressBar: $('progress-bar'),
@@ -136,13 +141,6 @@ function drawImageCircle(ctx, img, cx, cy, diameter) {
   ctx.restore();
 }
 
-function drawImageContain(ctx, img, cx, cy, maxWidth, maxHeight) {
-  const scale = Math.min(maxWidth / img.naturalWidth, maxHeight / img.naturalHeight);
-  const w = img.naturalWidth * scale;
-  const h = img.naturalHeight * scale;
-  ctx.drawImage(img, cx - w / 2, cy - h / 2, w, h);
-}
-
 function drawAvatar(ctx, name, cx, cy, diameter) {
   if (imageState.img) {
     drawImageCircle(ctx, imageState.img, cx, cy, diameter);
@@ -166,18 +164,6 @@ function drawAvatar(ctx, name, cx, cy, diameter) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(getInitials(name), cx, cy + diameter * 0.02);
-}
-
-function drawLogoOverlay(ctx, width, height, time, duration) {
-  const unit = Math.min(width, height);
-  const amountIn = animationIn(time, 0.1);
-  const alpha = amountIn * (1 - animationOut(time, duration, 0));
-
-  drawWithAlpha(ctx, alpha, () => {
-    const maxHeight = unit * 0.13;
-    const centerY = unit * 0.05 + maxHeight / 2 - (1 - amountIn) * unit * 0.03;
-    drawImageContain(ctx, imageState.img, width / 2, centerY, width * 0.3, maxHeight);
-  });
 }
 
 function strokePath(ctx, length, amount, tracePath) {
@@ -649,7 +635,8 @@ function drawPerson(ctx, width, height, time, duration) {
   const style = PERSON_STYLES[settings.style] || PERSON_STYLES.classic;
 
   ctx.save();
-  ctx.direction = 'ltr';
+  ctx.direction = containsArabic(layout.name + layout.profession) ? 'rtl' : 'ltr';
+  ctx.textAlign = 'left';
   style.draw(ctx, width, height, time, duration, layout);
   ctx.restore();
 }
@@ -2064,6 +2051,499 @@ function drawProgress(ctx, width, height, time, duration) {
 }
 
 
+const MINI_MODES = [
+  ['number', 'Count to a number'],
+  ['time', 'Count in time units'],
+];
+
+const MINI_TIME_UNITS = {
+  seconds: ['second', 'seconds', 60],
+  minutes: ['minute', 'minutes', 60],
+  hours: ['hour', 'hours', 12],
+  days: ['day', 'days', 7],
+  weeks: ['week', 'weeks', 4],
+  months: ['month', 'months', 12],
+  years: ['year', 'years', 10],
+};
+
+const miniTimeUnitOptions = Object.entries(MINI_TIME_UNITS).map(([id, names]) => [
+  id,
+  names[1].charAt(0).toUpperCase() + names[1].slice(1),
+]);
+
+function getMiniCounterState(time, duration) {
+  const isTime = settings.mode === 'time';
+  const start = Math.max(0, Number(settings.start) || 0);
+  const end = Math.max(0, Number(settings.end) || 0);
+  const peak = Math.max(start, end);
+  const direction = end >= start ? 1 : -1;
+  const amount = easeInOut(progress(time, 0.3, duration - 0.7));
+  const value = start + (end - start) * amount;
+  const isFast = Math.abs(end - start) / (duration * FPS) > 0.3;
+  const unitInfo = MINI_TIME_UNITS[settings.timeUnit] || MINI_TIME_UNITS.seconds;
+  const prefix = isTime ? '' : settings.prefix || '';
+  const suffix = isTime ? '' : settings.suffix || '';
+  const format = (number) => Math.round(number).toLocaleString('en-US');
+
+  return {
+    time,
+    value,
+    fill: direction > 0 ? amount : 1 - amount,
+    tick: isFast ? 1 : (((direction * value + 0.5) % 1) + 1) % 1,
+    digits: String(Math.round(peak)).length,
+    cycle: unitInfo[2],
+    text: prefix + format(value) + suffix,
+    finalText: prefix + format(peak) + suffix,
+    label: isTime ? unitInfo[Math.round(value) === 1 ? 0 : 1] : (settings.label || '').trim(),
+  };
+}
+
+function getMiniPlacement(width, unit, boxWidth) {
+  const margin = unit * 0.06;
+  return { left: width - margin - boxWidth, top: margin };
+}
+
+function measureTabularWidth(ctx, text, size, weight) {
+  ctx.font = weight + ' ' + size + 'px ' + FONT_FAMILY;
+  const digitWidth = ctx.measureText('0').width;
+  return [...text].reduce((total, char) => total + (/\d/.test(char) ? digitWidth : ctx.measureText(char).width), 0);
+}
+
+function drawMiniLabel(ctx, text, fit, x, y, color, alpha, align) {
+  if (!text) return;
+  drawWithAlpha(ctx, alpha, () => {
+    ctx.textAlign = align;
+    ctx.fillStyle = color;
+    ctx.font = '600 ' + fit.size + 'px ' + FONT_FAMILY;
+    ctx.fillText(text, x, y);
+  });
+}
+
+function drawMiniPopNumber(ctx, state, x, y, size, weight, maxWidth) {
+  const pop = easeOut(progress(state.tick, 0, 0.3));
+  const scale = 0.9 + 0.1 * pop;
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  drawTabularNumber(ctx, state.text, state.finalText, 0, 0, size, weight, maxWidth);
+  ctx.restore();
+}
+
+function drawMiniNumberPill(ctx, width, height, unit, state) {
+  const textColor = contrastColor(settings.bg);
+  const pillHeight = unit * 0.1;
+  const padding = pillHeight * 0.4;
+  const numberSize = pillHeight * 0.5;
+  const numberWidth = measureTabularWidth(ctx, state.finalText, numberSize, 800);
+  const labelFit = fitText(ctx, state.label, pillHeight * 0.3, 600, unit * 0.5);
+  const labelSpace = state.label ? labelFit.width + padding * 0.7 : 0;
+  const pillWidth = padding * 2 + labelSpace + numberWidth;
+  const place = getMiniPlacement(width, unit, pillWidth);
+  const centerY = place.top + pillHeight / 2;
+
+  drawGlassPanel(ctx, place.left, place.top, pillWidth, pillHeight, pillHeight / 2);
+  drawMiniLabel(ctx, state.label, labelFit, place.left + padding, centerY, textColor, 0.75, 'left');
+
+  ctx.fillStyle = settings.color;
+  drawTabularNumber(ctx, state.text, state.finalText, place.left + padding + labelSpace + numberWidth / 2, centerY + numberSize * 0.03, numberSize, 800, Infinity);
+}
+
+function drawMiniNumberOdometer(ctx, width, height, unit, state) {
+  const textColor = contrastColor(settings.bg);
+  const isLight = luminance(settings.bg) > 0.5;
+  const cellHeight = unit * 0.12;
+  const cellWidth = cellHeight * 0.68;
+  const gap = cellWidth * 0.12;
+  const rowWidth = state.digits * cellWidth + (state.digits - 1) * gap;
+  const labelFit = fitText(ctx, state.label, cellHeight * 0.26, 600, Math.max(rowWidth, unit * 0.3));
+  const labelRow = state.label ? labelFit.size * 1.8 : 0;
+  const boxWidth = Math.max(rowWidth, labelFit.width);
+  const place = getMiniPlacement(width, unit, boxWidth);
+  const rowLeft = place.left + (boxWidth - rowWidth) / 2;
+  const value = Math.max(0, state.value);
+
+  for (let i = 0; i < state.digits; i++) {
+    const scaled = value / Math.pow(10, state.digits - 1 - i);
+    const whole = Math.floor(scaled);
+    const roll = easeInOut(clamp01((scaled - whole - 0.85) / 0.15));
+    const x = rowLeft + i * (cellWidth + gap);
+    const centerX = x + cellWidth / 2;
+    const centerY = place.top + cellHeight / 2;
+
+    ctx.save();
+    roundedRectPath(ctx, x, place.top, cellWidth, cellHeight, cellWidth * 0.18);
+    ctx.fillStyle = isLight ? '#111' : 'rgba(255, 255, 255, 0.12)';
+    ctx.fill();
+    ctx.clip();
+
+    ctx.fillStyle = '#fff';
+    ctx.textAlign = 'center';
+    ctx.font = '800 ' + cellHeight * 0.74 + 'px ' + FONT_FAMILY;
+    ctx.fillText(String(whole % 10), centerX, centerY - roll * cellHeight);
+    ctx.fillText(String((whole + 1) % 10), centerX, centerY + (1 - roll) * cellHeight);
+
+    ctx.fillStyle = settings.color;
+    const barHeight = Math.max(2, cellHeight * 0.04);
+    ctx.fillRect(x, place.top + cellHeight - barHeight, cellWidth, barHeight);
+    ctx.restore();
+  }
+
+  drawMiniLabel(ctx, state.label, labelFit, place.left + boxWidth / 2, place.top + cellHeight + labelRow * 0.55, textColor, 0.75, 'center');
+}
+
+function drawMiniNumberBadge(ctx, width, height, unit, state) {
+  const textColor = contrastColor(settings.bg);
+  const diameter = unit * 0.2;
+  const labelFit = fitText(ctx, state.label, diameter * 0.17, 600, unit * 0.4);
+  const labelRow = state.label ? labelFit.size * 2 : 0;
+  const boxWidth = Math.max(diameter, labelFit.width);
+  const place = getMiniPlacement(width, unit, boxWidth);
+
+  drawWithAlpha(ctx, (1 - pulse) * 0.6, () => {
+    ctx.strokeStyle = settings.color;
+    ctx.lineWidth = Math.max(1.5, diameter * 0.03);
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, (diameter / 2) * (1 + 0.35 * pulse), 0, Math.PI * 2);
+    ctx.stroke();
+  });
+
+  ctx.beginPath();
+  ctx.arc(centerX, centerY, diameter / 2, 0, Math.PI * 2);
+  ctx.fillStyle = settings.color;
+  ctx.fill();
+
+  ctx.fillStyle = contrastColor(settings.color);
+  drawTabularNumber(ctx, state.text, state.finalText, centerX, centerY + diameter * 0.02, diameter * 0.38, 800, diameter * 0.78);
+
+  drawMiniLabel(ctx, state.label, labelFit, centerX, place.top + diameter + labelRow * 0.55, textColor, 0.8, 'center');
+}
+
+function drawMiniNumberHud(ctx, width, height, unit, state) {
+  const textColor = contrastColor(settings.bg);
+  const numberSize = unit * 0.085;
+  const padding = numberSize * 0.5;
+  const numberWidth = measureTabularWidth(ctx, state.finalText, numberSize, 700);
+  const labelFit = fitText(ctx, state.label, numberSize * 0.34, 600, unit * 0.4);
+  const dotRadius = labelFit.size * 0.28;
+  const labelWidth = state.label ? labelFit.width + dotRadius * 2 + labelFit.size * 0.4 : 0;
+  const labelRow = state.label ? labelFit.size * 1.7 : 0;
+  const boxWidth = Math.max(numberWidth, labelWidth) + padding * 2;
+  const boxHeight = padding * 2 + labelRow + numberSize * 1.1;
+  const place = getMiniPlacement(width, unit, boxWidth);
+  const right = place.left + boxWidth;
+  const bottom = place.top + boxHeight;
+  const arm = Math.min(boxWidth, boxHeight) * 0.28;
+
+  ctx.strokeStyle = settings.color;
+  ctx.lineWidth = Math.max(2, numberSize * 0.07);
+  ctx.lineCap = 'square';
+  [
+    [place.left, place.top, 1, 1],
+    [right, place.top, -1, 1],
+    [place.left, bottom, 1, -1],
+    [right, bottom, -1, -1],
+  ].forEach(([x, y, dx, dy]) => {
+    ctx.beginPath();
+    ctx.moveTo(x + dx * arm, y);
+    ctx.lineTo(x, y);
+    ctx.lineTo(x, y + dy * arm);
+    ctx.stroke();
+  });
+
+  if (state.label) {
+    const rowY = place.top + padding + labelRow / 2;
+    const dotX = place.left + padding + dotRadius;
+    drawWithAlpha(ctx, state.time % 1 < 0.5 ? 1 : 0.2, () => {
+      ctx.beginPath();
+      ctx.arc(dotX, rowY, dotRadius, 0, Math.PI * 2);
+      ctx.fillStyle = settings.color;
+      ctx.fill();
+    });
+    drawMiniLabel(ctx, state.label, labelFit, dotX + dotRadius + labelFit.size * 0.4, rowY, settings.color, 1, 'left');
+  }
+
+  ctx.fillStyle = textColor;
+  drawTabularNumber(ctx, state.text, state.finalText, place.left + boxWidth / 2, place.top + padding + labelRow + numberSize * 0.55, numberSize, 700, Infinity);
+}
+
+function drawMiniNumberStack(ctx, width, height, unit, state) {
+  const textColor = contrastColor(settings.bg);
+  const numberSize = unit * 0.11;
+  const barWidth = Math.max(4, numberSize * 0.1);
+  const gap = numberSize * 0.3;
+  const numberWidth = measureTabularWidth(ctx, state.finalText, numberSize, 800);
+  const labelFit = fitText(ctx, state.label, numberSize * 0.3, 600, Math.max(numberWidth, unit * 0.3));
+  const textWidth = Math.max(numberWidth, labelFit.width);
+  const blockHeight = numberSize * 1.15 + (state.label ? labelFit.size * 1.5 : 0);
+  const place = getMiniPlacement(width, unit, barWidth + gap + textWidth);
+  const textLeft = place.left + barWidth + gap;
+  const barAmount = easeOut(progress(state.time, 0, 0.6));
+
+  ctx.fillStyle = settings.color;
+  ctx.fillRect(place.left, place.top + blockHeight * (1 - barAmount) / 2, barWidth, blockHeight * barAmount);
+
+  ctx.fillStyle = textColor;
+  drawTabularNumber(ctx, state.text, state.finalText, textLeft + numberWidth / 2, place.top + numberSize * 0.55, numberSize, 800, Infinity);
+  drawMiniLabel(ctx, state.label, labelFit, textLeft, place.top + numberSize * 1.15 + labelFit.size * 0.6, textColor, 0.75, 'left');
+}
+
+function drawMiniSolidBox(ctx, width, height, unit, state) {
+  const textColor = contrastColor(settings.color);
+  const numberSize = unit * 0.1;
+  const padding = numberSize * 0.45;
+  const numberWidth = measureTabularWidth(ctx, state.finalText, numberSize, 800);
+  const labelFit = fitText(ctx, state.label, numberSize * 0.32, 600, Math.max(numberWidth, unit * 0.3));
+  const labelRow = state.label ? labelFit.size * 1.6 : 0;
+  const boxWidth = Math.max(numberWidth, labelFit.width) + padding * 2;
+  const boxHeight = padding * 2 + numberSize * 1.1 + labelRow;
+  const place = getMiniPlacement(width, unit, boxWidth);
+  const centerX = place.left + boxWidth / 2;
+
+  roundedRectPath(ctx, place.left, place.top, boxWidth, boxHeight, padding * 0.6);
+  ctx.fillStyle = settings.color;
+  ctx.fill();
+
+  ctx.fillStyle = textColor;
+  drawTabularNumber(ctx, state.text, state.finalText, centerX, place.top + padding + numberSize * 0.55, numberSize, 800, Infinity);
+  drawMiniLabel(ctx, state.label, labelFit, centerX, place.top + padding + numberSize * 1.1 + labelRow * 0.5, textColor, 0.8, 'center');
+}
+
+const MINI_NUMBER_STYLES = {
+  solid: { label: 'Solid box', draw: drawMiniSolidBox },
+  pill: { label: 'Glass pill', draw: drawMiniNumberPill },
+  odometer: { label: 'Rolling odometer', draw: drawMiniNumberOdometer },
+  badge: { label: 'Pulse badge', draw: drawMiniNumberBadge },
+  hud: { label: 'Camera HUD', draw: drawMiniNumberHud },
+  stack: { label: 'Side bar stack', draw: drawMiniNumberStack },
+};
+
+const miniNumberStyleOptions = Object.entries(MINI_NUMBER_STYLES).map(([id, style]) => [id, style.label]);
+
+function drawMiniTimeFlip(ctx, width, height, unit, state) {
+  const textColor = contrastColor(settings.bg);
+  const isLight = luminance(settings.bg) > 0.5;
+  const cardHeight = unit * 0.12;
+  const cardWidth = cardHeight * 0.68;
+  const separatorWidth = cardWidth * 0.4;
+  const gap = cardWidth * 0.12;
+  const labelSize = cardHeight * 0.2;
+  const labelRow = labelSize * 2.2;
+  const fontSize = cardHeight * 0.7;
+  const cellWidth = (char) => (/\d/.test(char) ? cardWidth : separatorWidth);
+  const rowWidth = (text) => [...text].reduce((total, char) => total + cellWidth(char) + gap, -gap);
+  const boxWidth = Math.max(rowWidth(state.finalText), unit * 0.24);
+  const place = getMiniPlacement(width, unit, boxWidth);
+  const centerY = place.top + cardHeight / 2;
+  const squash = 0.65 + 0.35 * easeOut(progress(state.tick, 0, 0.3));
+  let x = place.left + (boxWidth - rowWidth(state.text)) / 2;
+
+  ctx.font = '800 ' + fontSize + 'px ' + FONT_FAMILY;
+  ctx.textAlign = 'center';
+
+  [...state.text].forEach((char) => {
+    const cellW = cellWidth(char);
+    const centerX = x + cellW / 2;
+
+    if (/\d/.test(char)) {
+      ctx.save();
+      ctx.translate(centerX, centerY);
+      ctx.scale(1, squash);
+      ctx.translate(-centerX, -centerY);
+      roundedRectPath(ctx, x, place.top, cellW, cardHeight, cellW * 0.16);
+      ctx.fillStyle = isLight ? '#111' : 'rgba(255, 255, 255, 0.14)';
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.fillText(char, centerX, centerY + fontSize * 0.03);
+      ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.3)' : 'rgba(0, 0, 0, 0.5)';
+      ctx.fillRect(x, centerY - 1, cellW, Math.max(2, cardHeight * 0.02));
+      ctx.restore();
+    } else {
+      ctx.fillStyle = textColor;
+      ctx.fillText(char, centerX, centerY);
+    }
+
+    x += cellW + gap;
+  });
+
+  drawSpacedLabel(ctx, state.label, place.left + boxWidth / 2, place.top + cardHeight + labelRow * 0.55, labelSize, settings.color, 1, boxWidth);
+}
+
+function drawMiniTimeRing(ctx, width, height, unit, state) {
+  const textColor = contrastColor(settings.bg);
+  const diameter = unit * 0.22;
+  const thickness = diameter * 0.09;
+  const radius = (diameter - thickness) / 2;
+  const labelSize = diameter * 0.14;
+  const labelRow = diameter * 0.26;
+  const boxWidth = Math.max(diameter, unit * 0.24);
+  const place = getMiniPlacement(width, unit, boxWidth);
+  ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+
+  if (state.fill > 0.002) {
+    ctx.strokeStyle = settings.color;
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, radius, startAngle, startAngle + Math.PI * 2 * state.fill);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = textColor;
+  drawMiniPopNumber(ctx, state, centerX, centerY, radius * 0.8, 800, radius * 1.5);
+
+  drawSpacedLabel(ctx, state.label, centerX, place.top + diameter + labelRow * 0.6, labelSize, settings.color, 1, boxWidth);
+}
+
+function drawMiniTimeClock(ctx, width, height, unit, state) {
+  const textColor = contrastColor(settings.bg);
+  const faceDiameter = unit * 0.15;
+  const numberSize = faceDiameter * 0.55;
+  const gap = faceDiameter * 0.22;
+  const numberWidth = measureTabularWidth(ctx, state.finalText, numberSize, 800);
+  const labelFit = fitText(ctx, state.label, numberSize * 0.4, 600, unit * 0.3);
+  const textWidth = Math.max(numberWidth, labelFit.width);
+  const place = getMiniPlacement(width, unit, faceDiameter + gap + textWidth);
+  const faceX = place.left + faceDiameter / 2;
+  const faceY = place.top + faceDiameter / 2;
+  const lineWidth = Math.max(2, faceDiameter * 0.05);
+  const radius = faceDiameter / 2 - lineWidth / 2;
+  const textLeft = place.left + faceDiameter + gap;
+  const handAngle = (state.value % state.cycle) / state.cycle * Math.PI * 2 - Math.PI / 2;
+
+  ctx.strokeStyle = textColor;
+  ctx.lineWidth = lineWidth;
+  ctx.beginPath();
+  ctx.arc(faceX, faceY, radius, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.lineWidth = Math.max(1, faceDiameter * 0.02);
+  ctx.globalAlpha = 0.6;
+  for (let i = 0; i < 12; i++) {
+    const angle = (i / 12) * Math.PI * 2 - Math.PI / 2;
+    const inner = radius * (i % 3 === 0 ? 0.72 : 0.82);
+    ctx.beginPath();
+    ctx.moveTo(faceX + Math.cos(angle) * inner, faceY + Math.sin(angle) * inner);
+    ctx.lineTo(faceX + Math.cos(angle) * radius * 0.92, faceY + Math.sin(angle) * radius * 0.92);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  ctx.strokeStyle = settings.color;
+  ctx.lineWidth = faceDiameter * 0.045;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(faceX, faceY);
+  ctx.lineTo(faceX + Math.cos(handAngle) * radius * 0.7, faceY + Math.sin(handAngle) * radius * 0.7);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(faceX, faceY, faceDiameter * 0.04, 0, Math.PI * 2);
+  ctx.fillStyle = settings.color;
+  ctx.fill();
+
+  ctx.fillStyle = textColor;
+  drawTabularNumber(ctx, state.text, state.finalText, textLeft + numberWidth / 2, faceY - numberSize * 0.2, numberSize, 800, Infinity);
+  drawMiniLabel(ctx, state.label, labelFit, textLeft, faceY + numberSize * 0.55, settings.color, 1, 'left');
+}
+
+function drawMiniTimeLed(ctx, width, height, unit, state) {
+  const isLight = luminance(settings.bg) > 0.5;
+  const numberSize = unit * 0.1;
+  const padding = numberSize * 0.45;
+  const numberWidth = measureTabularWidth(ctx, state.finalText, numberSize, 700);
+  const boxWidth = Math.max(numberWidth + padding * 2, unit * 0.26);
+  const boxHeight = padding * 2 + numberSize * 1.1 + numberSize * 0.5;
+  const place = getMiniPlacement(width, unit, boxWidth);
+  const centerX = place.left + boxWidth / 2;
+  const scanStep = Math.max(3, numberSize * 0.12);
+
+  ctx.save();
+  roundedRectPath(ctx, place.left, place.top, boxWidth, boxHeight, padding * 0.5);
+  ctx.fillStyle = isLight ? '#0b0f14' : 'rgba(0, 0, 0, 0.45)';
+  ctx.fill();
+  ctx.clip();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+  for (let y = place.top; y < place.top + boxHeight; y += scanStep) {
+    ctx.fillRect(place.left, y, boxWidth, 1);
+  }
+  ctx.restore();
+
+  roundedRectPath(ctx, place.left, place.top, boxWidth, boxHeight, padding * 0.5);
+  ctx.strokeStyle = settings.color;
+  ctx.globalAlpha = 0.35;
+  ctx.lineWidth = Math.max(1, numberSize * 0.03);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+
+  ctx.save();
+  ctx.shadowColor = settings.color;
+  ctx.shadowBlur = numberSize * 0.35;
+  ctx.fillStyle = settings.color;
+  drawTabularNumber(ctx, state.text, state.finalText, centerX, place.top + padding + numberSize * 0.55, numberSize, 700, Infinity);
+  ctx.restore();
+
+  drawSpacedLabel(ctx, state.label, centerX, place.top + boxHeight - padding - numberSize * 0.1, numberSize * 0.22, settings.color, 0.85, boxWidth - padding);
+}
+
+function drawMiniTimeTag(ctx, width, height, unit, state) {
+  const onAccent = contrastColor(settings.color);
+  const numberSize = unit * 0.11;
+  const padding = numberSize * 0.4;
+  const dividerGap = padding * 0.8;
+  const numberWidth = measureTabularWidth(ctx, state.finalText, numberSize, 800);
+  const labelText = state.label.toUpperCase();
+  const labelFit = fitText(ctx, labelText, numberSize * 0.3, 600, unit * 0.3);
+  const tagHeight = numberSize * 1.5;
+  const tagWidth = padding + numberWidth + dividerGap * 2 + labelFit.width + padding;
+  const place = getMiniPlacement(width, unit, tagWidth);
+  const centerY = place.top + tagHeight / 2;
+  const dividerX = place.left + padding + numberWidth + dividerGap;
+
+  roundedRectPath(ctx, place.left, place.top, tagWidth, tagHeight, tagHeight * 0.28);
+  ctx.fillStyle = settings.color;
+  ctx.fill();
+
+  ctx.fillStyle = onAccent;
+  drawMiniPopNumber(ctx, state, place.left + padding + numberWidth / 2, centerY + numberSize * 0.03, numberSize, 800, Infinity);
+
+  drawWithAlpha(ctx, 0.5, () => {
+    ctx.fillRect(dividerX, place.top + tagHeight * 0.25, Math.max(2, numberSize * 0.04), tagHeight * 0.5);
+  });
+
+  drawMiniLabel(ctx, labelText, labelFit, dividerX + dividerGap, centerY, onAccent, 1, 'left');
+}
+
+const MINI_TIME_STYLES = {
+  solid: { label: 'Solid box', draw: drawMiniSolidBox },
+  flip: { label: 'Flip cards', draw: drawMiniTimeFlip },
+  ring: { label: 'Progress ring', draw: drawMiniTimeRing },
+  clock: { label: 'Analog clock', draw: drawMiniTimeClock },
+  led: { label: 'LED panel', draw: drawMiniTimeLed },
+  tag: { label: 'Color tag', draw: drawMiniTimeTag },
+};
+
+const miniTimeStyleOptions = Object.entries(MINI_TIME_STYLES).map(([id, style]) => [id, style.label]);
+
+function drawMiniCounter(ctx, width, height, time, duration) {
+  const unit = Math.min(width, height);
+  const isTime = settings.mode === 'time';
+  const styles = isTime ? MINI_TIME_STYLES : MINI_NUMBER_STYLES;
+  const style = styles[isTime ? settings.timeStyle : settings.numberStyle] || Object.values(styles)[0];
+  const amountIn = animationIn(time, 0);
+
+  ctx.save();
+  ctx.direction = 'ltr';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+  drawWithAlpha(ctx, amountIn * (1 - animationOut(time, duration, 0)), () => {
+    ctx.translate(0, (1 - amountIn) * unit * 0.04);
+    style.draw(ctx, width, height, unit, getMiniCounterState(time, duration));
+  });
+  ctx.restore();
+}
+
+
 const TOOLS = [
   {
     id: 'outline',
@@ -2071,6 +2551,8 @@ const TOOLS = [
     icon: 'fa-solid fa-vector-square',
     category: 'Lines & frames',
     desc: 'Animated lines and frames in 5 different styles.',
+    goal: 'Draw a line or frame',
+    keywords: ['line', 'lines', 'frame', 'border', 'outline', 'underline', 'stroke', 'تحديد', 'اطار', 'إطار', 'خط', 'حدود'],
     fields: [
       { key: 'style', label: 'Style', type: 'select', default: 'full', options: outlineStyleOptions },
       { key: 'thickness', label: 'Thickness', type: 'range', min: 1, max: 12, default: 4 },
@@ -2083,12 +2565,16 @@ const TOOLS = [
     icon: 'fa-solid fa-user-tag',
     category: 'Titles & people',
     desc: 'Name and profession titles in 5 different styles.',
+    goal: 'Introduce someone',
+    keywords: ['person', 'people', 'name', 'introduce', 'intro', 'lower third', 'guest', 'speaker', 'host', 'interview', 'profession', 'job', 'who is', 'شخص', 'اسم', 'تعريف', 'ضيف', 'متحدث', 'مقدم', 'مقابلة', 'وظيفة', 'تقديم'],
     fields: [
       { key: 'style', label: 'Style', type: 'select', default: 'classic', options: personStyleOptions },
       { key: 'name', label: 'Name', type: 'text', default: 'John Carter', maxLength: 60 },
       { key: 'profession', label: 'Profession / who they are', type: 'text', default: 'Creative Director', maxLength: 80 },
     ],
     draw: drawPerson,
+    overlay: true,
+    isRtl: () => containsArabic((settings.name || '') + (settings.profession || '')),
     usesImage: () => settings.style === 'card',
     fileName: () => settings.name,
   },
@@ -2098,12 +2584,15 @@ const TOOLS = [
     icon: 'fa-solid fa-hourglass-half',
     category: 'Timers',
     desc: 'Countdown numbers in 6 classic, modern and creative styles.',
+    goal: 'Count down to something',
+    keywords: ['countdown', 'count down', 'timer', 'launch', '3 2 1', 'get ready', 'عد تنازلي', 'تنازلي', 'مؤقت', 'انطلاق', 'بداية'],
     fields: [
       { key: 'style', label: 'Style', type: 'select', default: 'ring', options: countdownStyleOptions },
       { key: 'from', label: 'Count from', type: 'number', min: 2, max: 99, default: 5 },
       { key: 'label', label: 'Text under the number (optional)', type: 'text', default: '', maxLength: 40 },
     ],
     draw: drawCountdown,
+    overlay: true,
     fileName: () => 'countdown-' + settings.from,
   },
   {
@@ -2112,12 +2601,15 @@ const TOOLS = [
     icon: 'fa-solid fa-heading',
     category: 'Titles & people',
     desc: 'A headline that animates in with word pop, typewriter, mask or glitch.',
+    goal: 'Show a big title',
+    keywords: ['title', 'headline', 'heading', 'text', 'opening', 'caption', 'words', 'video name', 'عنوان', 'نص', 'كتابة', 'مقدمة'],
     fields: [
       { key: 'style', label: 'Style', type: 'select', default: 'words', options: titleStyleOptions },
       { key: 'text', label: 'Title', type: 'text', default: 'Your Title Here', maxLength: 80 },
       { key: 'subtitle', label: 'Subtitle (optional)', type: 'text', default: '', maxLength: 100 },
     ],
     draw: drawTitle,
+    overlay: true,
     fileName: () => settings.text,
   },
   {
@@ -2126,12 +2618,15 @@ const TOOLS = [
     icon: 'fa-solid fa-quote-left',
     category: 'Titles & people',
     desc: 'A quote with its author in three layouts.',
+    goal: 'Share a quote',
+    keywords: ['quote', 'saying', 'wisdom', 'citation', 'motivation', 'inspiration', 'اقتباس', 'حكمة', 'مقولة', 'قول'],
     fields: [
       { key: 'style', label: 'Style', type: 'select', default: 'centered', options: quoteStyleOptions },
       { key: 'quote', label: 'Quote', type: 'text', default: 'The best way to predict the future is to create it.', maxLength: 240 },
       { key: 'author', label: 'Author', type: 'text', default: 'Peter Drucker', maxLength: 60 },
     ],
     draw: drawQuote,
+    overlay: true,
     usesImage: () => settings.style === 'card' && Boolean((settings.author || '').trim()),
     fileName: () => 'quote',
   },
@@ -2141,6 +2636,8 @@ const TOOLS = [
     icon: 'fa-solid fa-arrow-up-1-9',
     category: 'Numbers & data',
     desc: 'A number that counts up to a target value.',
+    goal: 'Show a growing number',
+    keywords: ['counter', 'number', 'count up', 'stats', 'statistics', 'followers', 'views', 'sales', 'revenue', 'milestone', 'growth', 'عداد', 'رقم', 'أرقام', 'احصائية', 'متابعين', 'مشاهدات', 'مبيعات'],
     fields: [
       { key: 'style', label: 'Style', type: 'select', default: 'big', options: counterStyleOptions },
       { key: 'target', label: 'Count up to', type: 'number', min: 0, max: 1000000000000, default: 1250000 },
@@ -2149,6 +2646,7 @@ const TOOLS = [
       { key: 'label', label: 'Label (optional)', type: 'text', default: 'Subscribers', maxLength: 40 },
     ],
     draw: drawCounter,
+    overlay: true,
     usesImage: () => settings.style === 'card',
     fileName: () => 'counter',
   },
@@ -2158,13 +2656,40 @@ const TOOLS = [
     icon: 'fa-solid fa-bars-progress',
     category: 'Numbers & data',
     desc: 'A loading bar, ring or segments that fill over the duration.',
+    goal: 'Show loading or progress',
+    keywords: ['progress', 'loading', 'bar', 'percent', 'percentage', 'download', 'status', 'تحميل', 'تقدم', 'نسبة', 'شريط'],
     fields: [
       { key: 'style', label: 'Style', type: 'select', default: 'bar', options: progressStyleOptions },
       { key: 'to', label: 'Fill up to (%)', type: 'number', min: 1, max: 100, default: 100 },
       { key: 'label', label: 'Label (optional)', type: 'text', default: 'Loading', maxLength: 40 },
     ],
     draw: drawProgress,
+    overlay: true,
+    isRtl: () => containsArabic(settings.label || ''),
     fileName: () => 'progress',
+  },
+  {
+    id: 'minicounter',
+    name: 'Mini counter',
+    icon: 'fa-solid fa-stopwatch',
+    category: 'Numbers & data',
+    desc: 'A small corner counter for videos and effects, counting to a number or in seconds, days, years and more.',
+    goal: 'Add a small timer or counter',
+    keywords: ['small counter', 'mini', 'corner', 'stopwatch', 'seconds', 'minutes', 'hours', 'days', 'weeks', 'months', 'years', 'time', 'elapsed', 'overlay', 'effect', 'عداد صغير', 'ثواني', 'دقائق', 'ساعات', 'أيام', 'سنوات', 'وقت'],
+    fields: [
+      { key: 'mode', label: 'Type', type: 'select', default: 'number', options: MINI_MODES },
+      { key: 'numberStyle', label: 'Style', type: 'select', default: 'pill', options: miniNumberStyleOptions, showWhen: { mode: 'number' } },
+      { key: 'timeStyle', label: 'Style', type: 'select', default: 'flip', options: miniTimeStyleOptions, showWhen: { mode: 'time' } },
+      { key: 'timeUnit', label: 'Time unit', type: 'select', default: 'seconds', options: miniTimeUnitOptions, showWhen: { mode: 'time' } },
+      { key: 'start', label: 'Start at', type: 'number', min: 0, max: 1000000000000, default: 0 },
+      { key: 'end', label: 'End at', type: 'number', min: 0, max: 1000000000000, default: 60 },
+      { key: 'prefix', label: 'Before the number (e.g. $)', type: 'text', default: '', maxLength: 8, showWhen: { mode: 'number' } },
+      { key: 'suffix', label: 'After the number (e.g. +, %, K)', type: 'text', default: '', maxLength: 8, showWhen: { mode: 'number' } },
+      { key: 'label', label: 'Label (optional)', type: 'text', default: 'Views', maxLength: 40, showWhen: { mode: 'number' } },
+    ],
+    draw: drawMiniCounter,
+    overlay: true,
+    fileName: () => 'mini-counter',
   },
   {
     id: 'subscribe',
@@ -2172,6 +2697,8 @@ const TOOLS = [
     icon: 'fa-regular fa-bell',
     category: 'Social',
     desc: 'An animated subscribe click with a ringing bell.',
+    goal: 'Ask people to subscribe',
+    keywords: ['subscribe', 'bell', 'youtube', 'channel', 'follow', 'notification', 'social', 'اشتراك', 'اشترك', 'جرس', 'قناة', 'يوتيوب', 'متابعة'],
     fields: [
       { key: 'style', label: 'Style', type: 'select', default: 'card', options: subscribeStyleOptions },
       { key: 'name', label: 'Channel name or handle', type: 'text', default: '@yourchannel', maxLength: 40 },
@@ -2179,10 +2706,33 @@ const TOOLS = [
       { key: 'doneText', label: 'Text after the click', type: 'text', default: 'SUBSCRIBED', maxLength: 20 },
     ],
     draw: drawSubscribe,
+    overlay: true,
     usesImage: () => settings.style === 'card',
     fileName: () => 'subscribe',
   },
 ];
+
+const OVERLAY_POSITIONS = [
+  ['auto', 'Default'],
+  ['top-left', 'Top left'],
+  ['top-center', 'Top center'],
+  ['top-right', 'Top right'],
+  ['middle-left', 'Middle left'],
+  ['center', 'Center'],
+  ['middle-right', 'Middle right'],
+  ['bottom-left', 'Bottom left'],
+  ['bottom-center', 'Bottom center'],
+  ['bottom-right', 'Bottom right'],
+];
+
+const OVERLAY_FIELDS = [
+  { key: 'position', label: 'Position', type: 'select', default: 'auto', options: OVERLAY_POSITIONS },
+  { key: 'size', label: 'Size (100% = biggest that fits)', type: 'percent', min: 1, max: 100, default: 100 },
+];
+
+TOOLS.forEach((tool) => {
+  if (tool.overlay) tool.fields = tool.fields.concat(OVERLAY_FIELDS);
+});
 
 function getToolsByCategory() {
   const query = dom.search.value.trim().toLowerCase();
@@ -2252,6 +2802,13 @@ const fieldRenderers = {
   range: (field, id, value) =>
     `<input type="range" id="${id}" min="${field.min}" max="${field.max}" value="${value}" style="width:100%">`,
 
+  percent: (field, id, value) => `
+    <div class="range-row">
+      <input type="range" id="${id}" min="${field.min}" max="${field.max}" value="${value}" data-pair="${id}-number">
+      <input type="number" id="${id}-number" min="${field.min}" max="${field.max}" value="${value}" data-pair="${id}">
+      <span>%</span>
+    </div>`,
+
   number: (field, id, value) =>
     `<input type="number" id="${id}" min="${field.min}" max="${field.max}" value="${value}">`,
 
@@ -2263,12 +2820,98 @@ function fieldElementId(field) {
   return 'field-' + field.key;
 }
 
+function normalizeText(text) {
+  return String(text)
+    .toLowerCase()
+    .replace(/[ً-ٰٟـ]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function findTools(query) {
+  const text = normalizeText(query);
+  const words = text.split(' ').filter((word) => word.length > 2);
+
+  return TOOLS
+    .map((tool) => {
+      const keywordScore = (tool.keywords || []).reduce((total, keyword) => {
+        const normalized = normalizeText(keyword);
+        return text.includes(normalized) ? total + normalized.length : total;
+      }, 0);
+      const searchable = normalizeText(tool.name + ' ' + tool.desc);
+      const wordScore = words.filter((word) => searchable.includes(word)).length * 2;
+      return { tool, score: keywordScore + wordScore };
+    })
+    .filter((entry) => entry.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .map((entry) => entry.tool);
+}
+
+function renderHeroChips() {
+  dom.heroChips.innerHTML = TOOLS
+    .filter((tool) => tool.goal)
+    .map((tool) => `<button type="button" data-goal="${tool.id}"><i class="${tool.icon}"></i> ${escapeHtml(tool.goal)}</button>`)
+    .join('');
+}
+
+function showHeroResult(matches) {
+  if (!matches.length) {
+    dom.heroResult.innerHTML = '<div class="hero-empty">No exact match for that. Try other words, or pick one of the quick answers above.</div>';
+    dom.heroResult.hidden = false;
+    return;
+  }
+
+  const [best, ...others] = matches.slice(0, 3);
+  const alternatives = others.map((tool) => `
+    <button type="button" data-id="${tool.id}"><i class="${tool.icon}"></i> ${escapeHtml(tool.name)}</button>`).join('');
+
+  dom.heroResult.innerHTML = `
+    <div class="hero-pick">
+      <span class="icon-tile"><i class="${best.icon}"></i></span>
+      <div class="hero-pick-text">
+        <small>Best match for you</small>
+        <b>${escapeHtml(best.name)}</b>
+        <span>${escapeHtml(best.desc)}</span>
+      </div>
+      <button type="button" class="hero-open" data-id="${best.id}">Open tool <i class="fa-solid fa-arrow-right"></i></button>
+    </div>
+    ${alternatives ? `<div class="hero-others"><small>Also try</small>${alternatives}</div>` : ''}`;
+  dom.heroResult.hidden = false;
+}
+
 function renderToolFields(tool) {
   dom.fields.innerHTML = tool.fields.map((field) => {
     const id = fieldElementId(field);
     const input = fieldRenderers[field.type](field, id, tool.values[field.key]);
-    return `<label for="${id}">${field.label}</label>${input}`;
+    return `<div class="field" data-key="${field.key}"><label for="${id}">${field.label}</label>${input}</div>`;
   }).join('');
+}
+
+function refreshFieldState() {
+  readSettings();
+  updateFieldVisibility();
+  updateImageVisibility();
+}
+
+function updateImageVisibility() {
+  dom.imageField.hidden = !(activeTool && activeTool.usesImage && activeTool.usesImage());
+}
+
+function updateFieldVisibility() {
+  if (!activeTool) return;
+
+  activeTool.fields.forEach((field) => {
+    const wrapper = dom.fields.querySelector(`[data-key="${field.key}"]`);
+    if (!wrapper) return;
+
+    wrapper.hidden = Boolean(field.showWhen) && !Object.entries(field.showWhen).every(
+      ([key, value]) => activeTool.values[key] === value
+    );
+  });
 }
 
 function readSettings() {
@@ -2283,7 +2926,7 @@ function readSettings() {
     const input = $(fieldElementId(field));
     if (!input) return;
 
-    const value = (field.type === 'range' || field.type === 'number') ? Number(input.value) : input.value;
+    const value = ['range', 'number', 'percent'].includes(field.type) ? Number(input.value) : input.value;
     settings[field.key] = value;
     activeTool.values[field.key] = value;
   });
@@ -2310,6 +2953,8 @@ function route() {
   }
 
   renderToolFields(activeTool);
+  refreshFieldState();
+  initializeOverlaySize();
   restartPlayer();
   setProgress(0, '');
 }
@@ -2317,15 +2962,167 @@ function route() {
 const previewCtx = dom.canvas.getContext('2d');
 const player = { playing: true, startedAt: 0, time: 0, shownDuration: 0 };
 
+const MIRRORED_ALIGN = { left: 'right', right: 'left' };
+
+function drawMirrored(ctx, width, drawContent) {
+  const nativeFillText = ctx.fillText;
+  const nativeDrawImage = ctx.drawImage;
+
+  ctx.fillText = function (text, x, y, maxWidth) {
+    this.save();
+    this.translate(x, y);
+    this.scale(-1, 1);
+    this.textAlign = MIRRORED_ALIGN[this.textAlign] || this.textAlign;
+    nativeFillText.call(this, text, 0, 0, maxWidth);
+    this.restore();
+  };
+
+  ctx.drawImage = function (image, x, y, w, h) {
+    this.save();
+    this.translate(x + w / 2, 0);
+    this.scale(-1, 1);
+    nativeDrawImage.call(this, image, -w / 2, y, w, h);
+    this.restore();
+  };
+
+  ctx.save();
+  ctx.translate(width, 0);
+  ctx.scale(-1, 1);
+  try {
+    drawContent();
+  } finally {
+    ctx.restore();
+    delete ctx.fillText;
+    delete ctx.drawImage;
+  }
+}
+
+function drawToolContent(ctx, tool, width, height, time, duration) {
+  if (tool.isRtl && tool.isRtl()) {
+    drawMirrored(ctx, width, () => tool.draw(ctx, width, height, time, duration));
+    return;
+  }
+  tool.draw(ctx, width, height, time, duration);
+}
+
+const boundsProbe = { canvas: document.createElement('canvas'), key: '', bounds: null };
+
+function getContentBounds(tool, duration) {
+  const key = [
+    tool.id,
+    imageState.img ? imageState.token : 0,
+    JSON.stringify(settings, (name, value) => (name === 'position' || name === 'size' ? undefined : value)),
+  ].join('|');
+  if (boundsProbe.key === key) return boundsProbe.bounds;
+
+  const [width, height] = getVideoSize(PREVIEW_SHORT_SIDE);
+  const canvas = boundsProbe.canvas;
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+  let left = width;
+  let top = height;
+  let right = -1;
+  let bottom = -1;
+
+  [duration * 0.5, Math.max(duration * 0.5, duration - 1)].forEach((time) => {
+    ctx.clearRect(0, 0, width, height);
+    drawToolContent(ctx, tool, width, height, time, duration);
+    const pixels = ctx.getImageData(0, 0, width, height).data;
+
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (pixels[(y * width + x) * 4 + 3] <= 12) continue;
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+        top = Math.min(top, y);
+        bottom = Math.max(bottom, y);
+      }
+    }
+  });
+
+  boundsProbe.key = key;
+  boundsProbe.bounds = right < 0
+    ? { left: 0, top: 0, width: 1, height: 1 }
+    : { left: left / width, top: top / height, width: (right - left + 1) / width, height: (bottom - top + 1) / height };
+  return boundsProbe.bounds;
+}
+
+const OVERLAY_MARGIN = 0.04;
+
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function getMaxOverlayScale(bounds, width, height) {
+  const margin = Math.min(width, height) * OVERLAY_MARGIN;
+  return Math.min(
+    (width - margin * 2) / (bounds.width * width),
+    (height - margin * 2) / (bounds.height * height)
+  );
+}
+
+function initializeOverlaySize() {
+  if (!activeTool.overlay || activeTool.sizeReady) return;
+
+  const [width, height] = getVideoSize(PREVIEW_SHORT_SIDE);
+  const maxScale = getMaxOverlayScale(getContentBounds(activeTool, settings.duration), width, height);
+  const percent = clamp(Math.round(100 / maxScale), 1, 100);
+
+  ['field-size', 'field-size-number'].forEach((id) => { $(id).value = percent; });
+  activeTool.values.size = percent;
+  settings.size = percent;
+  activeTool.sizeReady = true;
+}
+
+function alignOverlayAxis(side, startSide, endSide, available, length, margin) {
+  if (side === startSide) return margin;
+  if (side === endSide) return available - margin - length;
+  return (available - length) / 2;
+}
+
+function getOverlayTransform(bounds, width, height) {
+  const margin = Math.min(width, height) * OVERLAY_MARGIN;
+  const percent = clamp(Number(settings.size) || 100, 1, 100);
+  const scale = (percent / 100) * getMaxOverlayScale(bounds, width, height);
+  const boxX = bounds.left * width;
+  const boxY = bounds.top * height;
+  const boxWidth = bounds.width * width;
+  const boxHeight = bounds.height * height;
+  const scaledWidth = boxWidth * scale;
+  const scaledHeight = boxHeight * scale;
+
+  let left = boxX + (boxWidth - scaledWidth) / 2;
+  let top = boxY + (boxHeight - scaledHeight) / 2;
+
+  if (settings.position && settings.position !== 'auto') {
+    const [vertical, horizontal] = settings.position === 'center' ? ['middle', 'center'] : settings.position.split('-');
+    left = alignOverlayAxis(horizontal, 'left', 'right', width, scaledWidth, margin);
+    top = alignOverlayAxis(vertical, 'top', 'bottom', height, scaledHeight, margin);
+  }
+
+  left = clamp(left, margin, width - margin - scaledWidth);
+  top = clamp(top, margin, height - margin - scaledHeight);
+
+  return { x: left - boxX * scale, y: top - boxY * scale, scale };
+}
+
 function renderFrame(ctx, width, height, time) {
   ctx.fillStyle = settings.bg;
   ctx.fillRect(0, 0, width, height);
-  activeTool.draw(ctx, width, height, time, settings.duration);
 
-  const hasOwnSlot = activeTool.usesImage && activeTool.usesImage();
-  if (imageState.img && !hasOwnSlot) {
-    drawLogoOverlay(ctx, width, height, time, settings.duration);
+  if (!activeTool.overlay) {
+    drawToolContent(ctx, activeTool, width, height, time, settings.duration);
+    return;
   }
+
+  const transform = getOverlayTransform(getContentBounds(activeTool, settings.duration), width, height);
+  ctx.save();
+  ctx.translate(transform.x, transform.y);
+  ctx.scale(transform.scale, transform.scale);
+  drawToolContent(ctx, activeTool, width, height, time, settings.duration);
+  ctx.restore();
 }
 
 function setPlayButton(isPlaying) {
@@ -2635,8 +3432,37 @@ function handleMenuClick(event) {
 }
 dom.sidebar.addEventListener('click', handleMenuClick);
 dom.cards.addEventListener('click', handleMenuClick);
+dom.heroResult.addEventListener('click', handleMenuClick);
+
+dom.heroForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (dom.heroInput.value.trim()) showHeroResult(findTools(dom.heroInput.value));
+});
+
+dom.heroChips.addEventListener('click', (event) => {
+  const chip = event.target.closest('[data-goal]');
+  if (!chip) return;
+
+  dom.heroInput.value = chip.textContent.trim();
+  showHeroResult([TOOLS.find((tool) => tool.id === chip.dataset.goal)]);
+});
 
 dom.menuToggle.addEventListener('click', () => document.body.classList.toggle('nav-open'));
+
+function getPairedInput(input) {
+  return input.dataset.pair ? $(input.dataset.pair) : null;
+}
+
+dom.fields.addEventListener('input', (event) => {
+  const pair = getPairedInput(event.target);
+  if (pair && event.target.value !== '') pair.value = event.target.value;
+  refreshFieldState();
+});
+
+dom.fields.addEventListener('change', (event) => {
+  const pair = getPairedInput(event.target);
+  if (pair && event.target.type === 'number') event.target.value = pair.value;
+});
 
 dom.play.addEventListener('click', () => {
   player.playing = !player.playing;
@@ -2677,6 +3503,7 @@ dom.imageClear.addEventListener('click', () => {
 dom.exportButton.addEventListener('click', exportVideo);
 window.addEventListener('hashchange', route);
 
+renderHeroChips();
 renderMenu();
 route();
 requestAnimationFrame(playerLoop);

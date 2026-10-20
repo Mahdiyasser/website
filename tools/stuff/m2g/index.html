@@ -76,10 +76,21 @@
     <div class="content">
 
       <main id="home">
-        <div class="hero">
-          <h2>What do you want to make?</h2>
-          <p>Choose a tool, watch the live preview, then export an MP4 up to 1080p.</p>
-        </div>
+        <section class="hero">
+          <span class="hero-badge"><i class="fa-solid fa-wand-magic-sparkles"></i> Tool finder</span>
+          <h2>What do you want to do?</h2>
+          <p>Describe it in a few words and I'll pick the right tool for you.</p>
+          <form id="hero-form" class="hero-form">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <input type="text" id="hero-input" placeholder="e.g. introduce a guest, count down to a launch..." autocomplete="off">
+            <button type="submit" class="hero-go">Find my tool</button>
+          </form>
+          <div class="hero-hint">Or pick a quick answer</div>
+          <div id="hero-chips" class="hero-chips"></div>
+          <div id="hero-result" class="hero-result" hidden></div>
+        </section>
+
+        <div class="category">All tools</div>
         <div id="cards"></div>
       </main>
 
@@ -136,14 +147,16 @@
               </div>
             </div>
 
-            <label for="image-url">Image (optional, link or upload)</label>
-            <input type="text" id="image-url" placeholder="Paste an image link (https://...)">
-            <div class="image-actions">
-              <button type="button" id="image-upload"><i class="fa-solid fa-upload"></i> Upload image</button>
-              <button type="button" id="image-clear" aria-label="Remove image"><i class="fa-solid fa-xmark"></i></button>
+            <div id="image-field" hidden>
+              <label for="image-url">Avatar image (optional, link or upload)</label>
+              <input type="text" id="image-url" placeholder="Paste an image link (https://...)">
+              <div class="image-actions">
+                <button type="button" id="image-upload"><i class="fa-solid fa-upload"></i> Upload image</button>
+                <button type="button" id="image-clear" aria-label="Remove image"><i class="fa-solid fa-xmark"></i></button>
+              </div>
+              <input type="file" id="image-file" accept="image/*" hidden>
+              <div id="image-note"></div>
             </div>
-            <input type="file" id="image-file" accept="image/*" hidden>
-            <div id="image-note"></div>
 
             <label for="quality">Quality</label>
             <select id="quality">

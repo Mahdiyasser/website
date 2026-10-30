@@ -1,7 +1,7 @@
 'use strict';
 
 const FPS = 30;
-const MIN_DURATION = 2;
+const REFERENCE_DURATION = 5;
 const PREVIEW_SHORT_SIDE = 540;
 const APP_TITLE = 'Motion Graphics Generator';
 const FONT_FAMILY = '"Segoe UI", Tahoma, Arial, "Noto Sans Arabic", sans-serif';
@@ -24,6 +24,74 @@ function easeOut(t) {
 
 function easeInOut(t) {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+function easeFill(t) {
+  return 0.15 * t + 0.85 * (0.5 - 0.5 * Math.cos(Math.PI * t));
+}
+
+function num(value, fallback) {
+  if (value === '' || value == null) return fallback;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function fmtNumber(value, decimals, sep) {
+  const text = Math.abs(value).toFixed(decimals);
+  const parts = text.split('.');
+  const groups = { comma: ',', space: ' ', dot: '.', none: '' };
+  const group = groups[sep] === undefined ? ',' : groups[sep];
+  const whole = group ? parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, group) : parts[0];
+  const decimalChar = sep === 'dot' ? ',' : '.';
+  const negative = value < 0 && Number(text) !== 0;
+  return (negative ? '-' : '') + whole + (parts[1] ? decimalChar + parts[1] : '');
+}
+
+const EASES = {
+  fill: easeFill,
+  linear: (t) => t,
+  smooth: easeInOut,
+  out: easeOut,
+  in: (t) => t * t * t,
+};
+
+const EASE_OPTIONS = [
+  ['fill', 'Natural (default)'],
+  ['linear', 'Linear (constant speed)'],
+  ['smooth', 'Slow start and end'],
+  ['out', 'Fast start, slow end'],
+  ['in', 'Slow start, fast end'],
+];
+
+// One timeline for every tool: intro -> main motion -> outro.
+// d is the duration the tool is drawn with (after start delay and fitting).
+// The main motion (counting, filling) starts when the intro has finished and
+// ends when the outro starts, so it always follows the duration.
+function computeTiming(d) {
+  const intro = clamp(num(settings.intro, 0.6), 0, d * 0.4);
+  const outro = clamp(num(settings.outro, 0.6), 0, d * 0.4);
+  const tail = clamp(num(settings.tail, 0.3), 0, d * 0.2);
+  const outroStart = d - tail - outro;
+  const wait = Math.max(0, num(settings.holdStart, 0));
+  const hold = Math.max(0, num(settings.holdEnd, 0));
+  const base = settings.motionStart === 'with' ? 0 : intro;
+  const mStart = Math.min(base + wait, d * 0.9);
+  const mEnd = Math.max(mStart + 0.05, outroStart - hold);
+  return { d, intro, outro, tail, outroStart, mStart, mEnd, frame: 1 / FPS };
+}
+
+let timing = computeTiming(REFERENCE_DURATION);
+let probing = false;
+
+function stagger() {
+  return Math.max(0, num(settings.stagger, 1));
+}
+
+// 0 -> 1 over the main motion window, with the chosen easing.
+function motionProgress(time, duration) {
+  const range = computeTiming(duration);
+  const ease = EASES[settings.motionEase] || EASES.fill;
+  return ease(progress(time, range.mStart, range.mEnd));
 }
 
 function luminance(hex) {
@@ -269,12 +337,17 @@ const outlineStyleOptions = Object.entries(OUTLINE_STYLES).map(([id, style]) => 
 
 function drawOutline(ctx, width, height, time, duration) {
   const unit = Math.min(width, height);
-  const amount = clamp01(time / Math.max(0.001, duration - 1 / FPS));
+  const wait = Math.min(Math.max(0, num(settings.holdStart, 0)), duration * 0.9);
+  const hold = Math.max(0, num(settings.holdEnd, 0));
+  const end = Math.max(wait + 0.05, duration - timing.frame - hold);
+  const ease = EASES[settings.motionEase] || EASES.linear;
+  const amount = ease(progress(time, wait, end));
   if (amount <= 0) return;
 
   ctx.strokeStyle = settings.color;
   ctx.fillStyle = settings.color;
-  ctx.lineWidth = settings.thickness * unit / 300;
+  ctx.lineWidth = Math.max(0.01, num(settings.thickness, 4)) * unit / 300;
+  ctx.lineCap = settings.cap || 'butt';
 
   const style = OUTLINE_STYLES[settings.style] || OUTLINE_STYLES.full;
   style.draw(ctx, width, height, unit, amount);
@@ -296,11 +369,13 @@ function fitText(ctx, text, size, weight, maxWidth) {
 }
 
 function animationIn(time, delay) {
-  return easeOut(progress(time, delay, delay + 0.6));
+  const start = (delay || 0) * stagger();
+  return easeOut(progress(time, start, start + Math.max(timing.intro, 0.001)));
 }
 
 function animationOut(time, duration, delay) {
-  return easeInOut(progress(time, duration - 0.9 + delay, duration - 0.3 + delay));
+  const start = duration - timing.tail - timing.outro + (delay || 0) * stagger();
+  return easeInOut(progress(time, start, start + Math.max(timing.outro, 0.001)));
 }
 
 function drawWithAlpha(ctx, alpha, drawContent) {
@@ -647,17 +722,24 @@ function easeOutBack(t) {
 }
 
 function getCountdownState(time, duration) {
-  const from = Math.min(99, Math.max(2, Math.round(Number(settings.from) || 5)));
-  const stepDuration = duration / from;
-  const index = Math.min(from - 1, Math.floor(time / stepDuration));
+  const from = Math.round(num(settings.from, 5));
+  const end = Math.min(from, Math.round(num(settings.endAt, 1)));
+  const steps = from - end + 1;
+  const wait = Math.min(Math.max(0, num(settings.holdStart, 0)), duration * 0.8);
+  const hold = Math.max(0, num(settings.holdEnd, 0));
+  const stop = Math.max(wait + 0.05, duration - hold);
+  const span = stop - wait;
+  const local = clamp(time - wait, 0, span - 0.0001);
+  const stepDuration = span / steps;
+  const index = Math.min(steps - 1, Math.floor(local / stepDuration));
 
   return {
     time,
     from,
     index,
     number: from - index,
-    stepProgress: clamp01((time - index * stepDuration) / stepDuration),
-    totalProgress: clamp01(time / duration),
+    stepProgress: clamp01((local - index * stepDuration) / stepDuration),
+    totalProgress: clamp01(local / span),
   };
 }
 
@@ -1288,17 +1370,21 @@ function drawTitle(ctx, width, height, time, duration) {
 
 
 function getCounterState(time, duration) {
-  const target = Math.max(0, Number(settings.target) || 0);
-  const amount = easeInOut(progress(time, 0.3, duration - 0.7));
+  const start = num(settings.startAt, 0);
+  const target = num(settings.target, 0);
+  const amount = motionProgress(time, duration);
+  const decimals = clamp(Math.round(num(settings.decimals, 0)), 0, 6);
+  const separator = settings.separator || 'comma';
+  const format = (value) => fmtNumber(value, decimals, separator);
   const prefix = settings.prefix || '';
   const suffix = settings.suffix || '';
-  const format = (value) => Math.round(value).toLocaleString('en-US');
+  const widest = [format(start), format(target)].reduce((a, b) => (b.length > a.length ? b : a));
 
   return {
     time,
     amount,
-    text: prefix + format(target * amount) + suffix,
-    finalText: prefix + format(target) + suffix,
+    text: prefix + format(start + (target - start) * amount) + suffix,
+    finalText: prefix + widest + suffix,
     label: (settings.label || '').trim(),
   };
 }
@@ -1450,7 +1536,8 @@ function drawCounter(ctx, width, height, time, duration) {
 
 
 function getSubscribeTimeline(time, duration) {
-  const clickAt = Math.min(1.9, Math.max(1.0, duration * 0.4));
+  const custom = num(settings.clickAt, 0);
+  const clickAt = custom > 0 ? custom : Math.min(duration * 0.4, 2.5);
   const sinceBell = time - clickAt - 0.4;
 
   return {
@@ -1881,13 +1968,15 @@ function drawQuote(ctx, width, height, time, duration) {
 
 
 function getProgressState(time, duration) {
-  const target = Math.min(100, Math.max(1, Number(settings.to) || 100)) / 100;
-  const amount = target * easeInOut(progress(time, 0.4, duration - 0.6));
+  const from = num(settings.startAt, 0);
+  const to = num(settings.to, 100);
+  const value = from + (to - from) * motionProgress(time, duration);
+  const decimals = clamp(Math.round(num(settings.decimals, 0)), 0, 4);
 
   return {
     time,
-    amount,
-    percent: Math.round(amount * 100) + '%',
+    amount: clamp01(value / 100),
+    percent: fmtNumber(value, decimals, 'none') + (settings.sign === 'off' ? '' : '%'),
     label: (settings.label || '').trim(),
   };
 }
@@ -1907,9 +1996,13 @@ function drawProgressBar(ctx, width, height, unit, state) {
   ctx.fill();
   ctx.globalAlpha = 1;
 
-  if (fillWidth > barHeight * 0.5) {
+  if (fillWidth > 0.01) {
     ctx.save();
-    roundedRectPath(ctx, left, top, fillWidth, barHeight, barHeight / 2);
+    // clip to the track so the fill grows smoothly from nothing, with the left
+    // end following the track's rounded corner and a rounded leading edge
+    roundedRectPath(ctx, left, top, barWidth, barHeight, barHeight / 2);
+    ctx.clip();
+    roundedRectPath(ctx, left - barHeight, top, fillWidth + barHeight, barHeight, barHeight / 2);
     ctx.fillStyle = settings.color;
     ctx.fill();
     ctx.clip();
@@ -2073,17 +2166,20 @@ const miniTimeUnitOptions = Object.entries(MINI_TIME_UNITS).map(([id, names]) =>
 
 function getMiniCounterState(time, duration) {
   const isTime = settings.mode === 'time';
-  const start = Math.max(0, Number(settings.start) || 0);
-  const end = Math.max(0, Number(settings.end) || 0);
-  const peak = Math.max(start, end);
+  const start = num(settings.start, 0);
+  const end = num(settings.end, 0);
   const direction = end >= start ? 1 : -1;
-  const amount = easeInOut(progress(time, 0.3, duration - 0.7));
+  const amount = motionProgress(time, duration);
   const value = start + (end - start) * amount;
-  const isFast = Math.abs(end - start) / (duration * FPS) > 0.3;
+  const range = computeTiming(duration);
+  const realWindow = Math.max(0.05, (range.mEnd - range.mStart) * (settings.duration / duration));
+  const isFast = Math.abs(end - start) / (realWindow * FPS) > 0.3;
   const unitInfo = MINI_TIME_UNITS[settings.timeUnit] || MINI_TIME_UNITS.seconds;
   const prefix = isTime ? '' : settings.prefix || '';
   const suffix = isTime ? '' : settings.suffix || '';
-  const format = (number) => Math.round(number).toLocaleString('en-US');
+  const format = (number) => fmtNumber(number, 0, 'comma');
+  const widest = [format(start), format(end)].reduce((a, b) => (b.length > a.length ? b : a));
+  const peak = Math.max(Math.abs(start), Math.abs(end));
 
   return {
     time,
@@ -2093,7 +2189,7 @@ function getMiniCounterState(time, duration) {
     digits: String(Math.round(peak)).length,
     cycle: unitInfo[2],
     text: prefix + format(value) + suffix,
-    finalText: prefix + format(peak) + suffix,
+    finalText: prefix + widest + suffix,
     label: isTime ? unitInfo[Math.round(value) === 1 ? 0 : 1] : (settings.label || '').trim(),
   };
 }
@@ -2199,6 +2295,9 @@ function drawMiniNumberBadge(ctx, width, height, unit, state) {
   const labelRow = state.label ? labelFit.size * 2 : 0;
   const boxWidth = Math.max(diameter, labelFit.width);
   const place = getMiniPlacement(width, unit, boxWidth);
+  const centerX = place.left + boxWidth / 2;
+  const centerY = place.top + diameter / 2;
+  const pulse = easeOut((state.time * 1.2) % 1);
 
   drawWithAlpha(ctx, (1 - pulse) * 0.6, () => {
     ctx.strokeStyle = settings.color;
@@ -2378,6 +2477,15 @@ function drawMiniTimeRing(ctx, width, height, unit, state) {
   const labelRow = diameter * 0.26;
   const boxWidth = Math.max(diameter, unit * 0.24);
   const place = getMiniPlacement(width, unit, boxWidth);
+  const centerX = place.left + boxWidth / 2;
+  const centerY = place.top + diameter / 2;
+  const startAngle = -Math.PI / 2;
+
+  ctx.lineCap = 'round';
+  ctx.lineWidth = thickness;
+  ctx.strokeStyle = textColor;
+  ctx.globalAlpha = 0.12;
+  ctx.beginPath();
   ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
   ctx.stroke();
   ctx.globalAlpha = 1;
@@ -2555,9 +2663,11 @@ const TOOLS = [
     keywords: ['line', 'lines', 'frame', 'border', 'outline', 'underline', 'stroke', 'تحديد', 'اطار', 'إطار', 'خط', 'حدود'],
     fields: [
       { key: 'style', label: 'Style', type: 'select', default: 'full', options: outlineStyleOptions },
-      { key: 'thickness', label: 'Thickness', type: 'range', min: 1, max: 12, default: 4 },
+      { key: 'thickness', label: 'Thickness', type: 'number', default: 4 },
+      { key: 'cap', label: 'Line ends', type: 'select', default: 'butt', options: [['butt', 'Flat'], ['round', 'Round'], ['square', 'Square']], advanced: true, group: 'Tool options' },
     ],
     draw: drawOutline,
+    timing: 'outline',
   },
   {
     id: 'person',
@@ -2569,10 +2679,11 @@ const TOOLS = [
     keywords: ['person', 'people', 'name', 'introduce', 'intro', 'lower third', 'guest', 'speaker', 'host', 'interview', 'profession', 'job', 'who is', 'شخص', 'اسم', 'تعريف', 'ضيف', 'متحدث', 'مقدم', 'مقابلة', 'وظيفة', 'تقديم'],
     fields: [
       { key: 'style', label: 'Style', type: 'select', default: 'classic', options: personStyleOptions },
-      { key: 'name', label: 'Name', type: 'text', default: 'John Carter', maxLength: 60 },
-      { key: 'profession', label: 'Profession / who they are', type: 'text', default: 'Creative Director', maxLength: 80 },
+      { key: 'name', label: 'Name', type: 'text', default: 'John Carter' },
+      { key: 'profession', label: 'Profession / who they are', type: 'text', default: 'Creative Director' },
     ],
     draw: drawPerson,
+    timing: 'edges',
     overlay: true,
     isRtl: () => containsArabic((settings.name || '') + (settings.profession || '')),
     usesImage: () => settings.style === 'card',
@@ -2588,10 +2699,12 @@ const TOOLS = [
     keywords: ['countdown', 'count down', 'timer', 'launch', '3 2 1', 'get ready', 'عد تنازلي', 'تنازلي', 'مؤقت', 'انطلاق', 'بداية'],
     fields: [
       { key: 'style', label: 'Style', type: 'select', default: 'ring', options: countdownStyleOptions },
-      { key: 'from', label: 'Count from', type: 'number', min: 2, max: 99, default: 5 },
-      { key: 'label', label: 'Text under the number (optional)', type: 'text', default: '', maxLength: 40 },
+      { key: 'from', label: 'Count from', type: 'number', default: 5 },
+      { key: 'label', label: 'Text under the number (optional)', type: 'text', default: '' },
+      { key: 'endAt', label: 'Count down to', type: 'number', default: 1, hint: 'The last number shown. Use 0 to finish on 0.', advanced: true, group: 'Tool options' },
     ],
     draw: drawCountdown,
+    timing: 'countdown',
     overlay: true,
     fileName: () => 'countdown-' + settings.from,
   },
@@ -2605,10 +2718,11 @@ const TOOLS = [
     keywords: ['title', 'headline', 'heading', 'text', 'opening', 'caption', 'words', 'video name', 'عنوان', 'نص', 'كتابة', 'مقدمة'],
     fields: [
       { key: 'style', label: 'Style', type: 'select', default: 'words', options: titleStyleOptions },
-      { key: 'text', label: 'Title', type: 'text', default: 'Your Title Here', maxLength: 80 },
-      { key: 'subtitle', label: 'Subtitle (optional)', type: 'text', default: '', maxLength: 100 },
+      { key: 'text', label: 'Title', type: 'text', default: 'Your Title Here' },
+      { key: 'subtitle', label: 'Subtitle (optional)', type: 'text', default: '' },
     ],
     draw: drawTitle,
+    timing: 'edges',
     overlay: true,
     fileName: () => settings.text,
   },
@@ -2622,10 +2736,11 @@ const TOOLS = [
     keywords: ['quote', 'saying', 'wisdom', 'citation', 'motivation', 'inspiration', 'اقتباس', 'حكمة', 'مقولة', 'قول'],
     fields: [
       { key: 'style', label: 'Style', type: 'select', default: 'centered', options: quoteStyleOptions },
-      { key: 'quote', label: 'Quote', type: 'text', default: 'The best way to predict the future is to create it.', maxLength: 240 },
-      { key: 'author', label: 'Author', type: 'text', default: 'Peter Drucker', maxLength: 60 },
+      { key: 'quote', label: 'Quote', type: 'text', default: 'The best way to predict the future is to create it.' },
+      { key: 'author', label: 'Author', type: 'text', default: 'Peter Drucker' },
     ],
     draw: drawQuote,
+    timing: 'edges',
     overlay: true,
     usesImage: () => settings.style === 'card' && Boolean((settings.author || '').trim()),
     fileName: () => 'quote',
@@ -2640,12 +2755,16 @@ const TOOLS = [
     keywords: ['counter', 'number', 'count up', 'stats', 'statistics', 'followers', 'views', 'sales', 'revenue', 'milestone', 'growth', 'عداد', 'رقم', 'أرقام', 'احصائية', 'متابعين', 'مشاهدات', 'مبيعات'],
     fields: [
       { key: 'style', label: 'Style', type: 'select', default: 'big', options: counterStyleOptions },
-      { key: 'target', label: 'Count up to', type: 'number', min: 0, max: 1000000000000, default: 1250000 },
-      { key: 'prefix', label: 'Before the number (e.g. $)', type: 'text', default: '', maxLength: 8 },
-      { key: 'suffix', label: 'After the number (e.g. +, %, K)', type: 'text', default: '', maxLength: 8 },
-      { key: 'label', label: 'Label (optional)', type: 'text', default: 'Subscribers', maxLength: 40 },
+      { key: 'target', label: 'Count up to', type: 'number', default: 1250000 },
+      { key: 'prefix', label: 'Before the number (e.g. $)', type: 'text', default: '' },
+      { key: 'suffix', label: 'After the number (e.g. +, %, K)', type: 'text', default: '' },
+      { key: 'label', label: 'Label (optional)', type: 'text', default: 'Subscribers' },
+      { key: 'startAt', label: 'Start from', type: 'number', default: 0, advanced: true, group: 'Tool options' },
+      { key: 'decimals', label: 'Decimal places', type: 'number', default: 0, advanced: true, group: 'Tool options' },
+      { key: 'separator', label: 'Thousands separator', type: 'select', default: 'comma', options: [['comma', '1,000,000'], ['none', '1000000'], ['space', '1 000 000'], ['dot', '1.000.000']], advanced: true, group: 'Tool options' },
     ],
     draw: drawCounter,
+    timing: 'motion',
     overlay: true,
     usesImage: () => settings.style === 'card',
     fileName: () => 'counter',
@@ -2660,10 +2779,14 @@ const TOOLS = [
     keywords: ['progress', 'loading', 'bar', 'percent', 'percentage', 'download', 'status', 'تحميل', 'تقدم', 'نسبة', 'شريط'],
     fields: [
       { key: 'style', label: 'Style', type: 'select', default: 'bar', options: progressStyleOptions },
-      { key: 'to', label: 'Fill up to (%)', type: 'number', min: 1, max: 100, default: 100 },
-      { key: 'label', label: 'Label (optional)', type: 'text', default: 'Loading', maxLength: 40 },
+      { key: 'to', label: 'Fill up to (%)', type: 'number', default: 100 },
+      { key: 'label', label: 'Label (optional)', type: 'text', default: 'Loading' },
+      { key: 'startAt', label: 'Start from (%)', type: 'number', default: 0, advanced: true, group: 'Tool options' },
+      { key: 'decimals', label: 'Decimal places', type: 'number', default: 0, advanced: true, group: 'Tool options' },
+      { key: 'sign', label: 'Show the % sign', type: 'select', default: 'on', options: [['on', 'Yes'], ['off', 'No']], advanced: true, group: 'Tool options' },
     ],
     draw: drawProgress,
+    timing: 'motion',
     overlay: true,
     isRtl: () => containsArabic(settings.label || ''),
     fileName: () => 'progress',
@@ -2681,13 +2804,14 @@ const TOOLS = [
       { key: 'numberStyle', label: 'Style', type: 'select', default: 'pill', options: miniNumberStyleOptions, showWhen: { mode: 'number' } },
       { key: 'timeStyle', label: 'Style', type: 'select', default: 'flip', options: miniTimeStyleOptions, showWhen: { mode: 'time' } },
       { key: 'timeUnit', label: 'Time unit', type: 'select', default: 'seconds', options: miniTimeUnitOptions, showWhen: { mode: 'time' } },
-      { key: 'start', label: 'Start at', type: 'number', min: 0, max: 1000000000000, default: 0 },
-      { key: 'end', label: 'End at', type: 'number', min: 0, max: 1000000000000, default: 60 },
-      { key: 'prefix', label: 'Before the number (e.g. $)', type: 'text', default: '', maxLength: 8, showWhen: { mode: 'number' } },
-      { key: 'suffix', label: 'After the number (e.g. +, %, K)', type: 'text', default: '', maxLength: 8, showWhen: { mode: 'number' } },
-      { key: 'label', label: 'Label (optional)', type: 'text', default: 'Views', maxLength: 40, showWhen: { mode: 'number' } },
+      { key: 'start', label: 'Start at', type: 'number', default: 0 },
+      { key: 'end', label: 'End at', type: 'number', default: 60 },
+      { key: 'prefix', label: 'Before the number (e.g. $)', type: 'text', default: '', showWhen: { mode: 'number' } },
+      { key: 'suffix', label: 'After the number (e.g. +, %, K)', type: 'text', default: '', showWhen: { mode: 'number' } },
+      { key: 'label', label: 'Label (optional)', type: 'text', default: 'Views', showWhen: { mode: 'number' } },
     ],
     draw: drawMiniCounter,
+    timing: 'motion',
     overlay: true,
     fileName: () => 'mini-counter',
   },
@@ -2701,11 +2825,13 @@ const TOOLS = [
     keywords: ['subscribe', 'bell', 'youtube', 'channel', 'follow', 'notification', 'social', 'اشتراك', 'اشترك', 'جرس', 'قناة', 'يوتيوب', 'متابعة'],
     fields: [
       { key: 'style', label: 'Style', type: 'select', default: 'card', options: subscribeStyleOptions },
-      { key: 'name', label: 'Channel name or handle', type: 'text', default: '@yourchannel', maxLength: 40 },
-      { key: 'button', label: 'Button text', type: 'text', default: 'SUBSCRIBE', maxLength: 20 },
-      { key: 'doneText', label: 'Text after the click', type: 'text', default: 'SUBSCRIBED', maxLength: 20 },
+      { key: 'name', label: 'Channel name or handle', type: 'text', default: '@yourchannel' },
+      { key: 'button', label: 'Button text', type: 'text', default: 'SUBSCRIBE' },
+      { key: 'doneText', label: 'Text after the click', type: 'text', default: 'SUBSCRIBED' },
+      { key: 'clickAt', label: 'Click happens at (sec)', type: 'number', default: 0, hint: '0 = automatic.', advanced: true, group: 'Tool options' },
     ],
     draw: drawSubscribe,
+    timing: 'edges',
     overlay: true,
     usesImage: () => settings.style === 'card',
     fileName: () => 'subscribe',
@@ -2727,11 +2853,59 @@ const OVERLAY_POSITIONS = [
 
 const OVERLAY_FIELDS = [
   { key: 'position', label: 'Position', type: 'select', default: 'auto', options: OVERLAY_POSITIONS },
-  { key: 'size', label: 'Size (100% = biggest that fits)', type: 'percent', min: 1, max: 100, default: 100 },
+  { key: 'size', label: 'Size (100% = biggest that fits, you can go higher)', type: 'percent', min: 1, max: 400, default: 100 },
 ];
+
+// Advanced settings shown for every tool, depending on how the tool animates:
+// outline = a line that draws itself, countdown = timed steps,
+// edges = fades in and out, motion = fades in, counts/fills, fades out.
+function buildAdvancedFields(tool) {
+  const kind = tool.timing || 'edges';
+  const fields = [];
+  const add = (group, field) => fields.push(Object.assign({ advanced: true, group }, field));
+
+  add('Timing', { key: 'delay', label: 'Start delay (sec)', type: 'number', default: 0, hint: 'Nothing shows until this time. The animation then plays in the time that is left.' });
+
+  if (kind === 'edges' || kind === 'motion') {
+    add('Timing', { key: 'intro', label: 'Intro length (sec)', type: 'number', default: 0.6, hint: 'How long it takes to appear.' });
+    add('Timing', { key: 'outro', label: 'Outro length (sec)', type: 'number', default: 0.6, hint: 'How long it takes to disappear.' });
+    add('Timing', { key: 'tail', label: 'Empty time at the end (sec)', type: 'number', default: 0.3, hint: 'Time after the outro with nothing on screen.' });
+    add('Timing', { key: 'stagger', label: 'Stagger between parts', type: 'number', default: 1, hint: '1 = normal, 0 = everything at once, 2 = twice as spread out.' });
+  }
+
+  if (kind === 'motion') {
+    add('Motion', { key: 'motionStart', label: 'Motion starts', type: 'select', default: 'after', options: [['after', 'When the intro has finished (recommended)'], ['with', 'Right away, during the intro']] });
+    add('Motion', { key: 'holdStart', label: 'Extra wait before the motion (sec)', type: 'number', default: 0 });
+    add('Motion', { key: 'holdEnd', label: 'Hold the final value (sec)', type: 'number', default: 0, hint: 'How long it stays finished before the outro.' });
+    add('Motion', { key: 'motionEase', label: 'Easing', type: 'select', default: 'fill', options: EASE_OPTIONS });
+  }
+
+  if (kind === 'countdown') {
+    add('Motion', { key: 'holdStart', label: 'Wait before the first number (sec)', type: 'number', default: 0 });
+    add('Motion', { key: 'holdEnd', label: 'Hold the last number (sec)', type: 'number', default: 0 });
+  }
+
+  if (kind === 'outline') {
+    add('Motion', { key: 'holdStart', label: 'Wait before drawing (sec)', type: 'number', default: 0 });
+    add('Motion', { key: 'holdEnd', label: 'Hold the finished line (sec)', type: 'number', default: 0 });
+    add('Motion', { key: 'motionEase', label: 'Easing', type: 'select', default: 'linear', options: EASE_OPTIONS });
+  }
+
+  add('Fit to duration', { key: 'fit', label: 'Auto-fit short durations', type: 'select', default: 'on', options: [['on', 'On (recommended)'], ['off', 'Off']], hint: 'When the duration is shorter than the fit length, the whole animation is sped up so every part still fits.' });
+  add('Fit to duration', { key: 'ref', label: 'Fit length (sec)', type: 'number', default: REFERENCE_DURATION });
+
+  add('Transform', { key: 'opacity', label: 'Opacity (%)', type: 'number', default: 100 });
+  add('Transform', { key: 'rotate', label: 'Rotation (degrees)', type: 'number', default: 0 });
+  add('Transform', { key: 'offsetX', label: 'Nudge left / right (%)', type: 'number', default: 0 });
+  add('Transform', { key: 'offsetY', label: 'Nudge up / down (%)', type: 'number', default: 0 });
+  add('Transform', { key: 'flip', label: 'Mirror horizontally', type: 'select', default: 'off', options: [['off', 'No'], ['on', 'Yes']] });
+
+  return fields;
+}
 
 TOOLS.forEach((tool) => {
   if (tool.overlay) tool.fields = tool.fields.concat(OVERLAY_FIELDS);
+  tool.fields = tool.fields.concat(buildAdvancedFields(tool));
 });
 
 function getToolsByCategory() {
@@ -2791,6 +2965,10 @@ function highlightActiveTool() {
   });
 }
 
+function numberAttrs(field) {
+  return (field.min != null ? ` min="${field.min}"` : '') + (field.max != null ? ` max="${field.max}"` : '');
+}
+
 const fieldRenderers = {
   select: (field, id, value) => `
     <select id="${id}">
@@ -2800,7 +2978,7 @@ const fieldRenderers = {
     </select>`,
 
   range: (field, id, value) =>
-    `<input type="range" id="${id}" min="${field.min}" max="${field.max}" value="${value}" style="width:100%">`,
+    `<input type="range" id="${id}"${numberAttrs(field)} value="${value}" style="width:100%">`,
 
   percent: (field, id, value) => `
     <div class="range-row">
@@ -2810,10 +2988,10 @@ const fieldRenderers = {
     </div>`,
 
   number: (field, id, value) =>
-    `<input type="number" id="${id}" min="${field.min}" max="${field.max}" value="${value}">`,
+    `<input type="number" id="${id}" step="any" value="${value}">`,
 
   text: (field, id, value) =>
-    `<input type="text" id="${id}" value="${escapeHtml(value)}"${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}>`,
+    `<input type="text" id="${id}" value="${escapeHtml(value)}">`,
 };
 
 function fieldElementId(field) {
@@ -2883,12 +3061,42 @@ function showHeroResult(matches) {
   dom.heroResult.hidden = false;
 }
 
+let advancedOpen = false;
+
+function fieldHtml(tool, field) {
+  const id = fieldElementId(field);
+  const input = fieldRenderers[field.type](field, id, tool.values[field.key]);
+  const hint = field.hint ? `<small class="hint">${field.hint}</small>` : '';
+  return `<div class="field" data-key="${field.key}"><label for="${id}">${field.label}</label>${input}${hint}</div>`;
+}
+
 function renderToolFields(tool) {
-  dom.fields.innerHTML = tool.fields.map((field) => {
-    const id = fieldElementId(field);
-    const input = fieldRenderers[field.type](field, id, tool.values[field.key]);
-    return `<div class="field" data-key="${field.key}"><label for="${id}">${field.label}</label>${input}</div>`;
-  }).join('');
+  const mainFields = tool.fields.filter((field) => !field.advanced);
+  const advancedFields = tool.fields.filter((field) => field.advanced);
+  let html = mainFields.map((field) => fieldHtml(tool, field)).join('');
+
+  if (advancedFields.length) {
+    let group = null;
+    let body = '';
+    advancedFields.forEach((field) => {
+      if (field.group !== group) {
+        group = field.group;
+        body += `<div class="adv-group">${group}</div>`;
+      }
+      body += fieldHtml(tool, field);
+    });
+
+    html += `
+      <details class="advanced"${advancedOpen ? ' open' : ''}>
+        <summary><i class="fa-solid fa-sliders"></i> Advanced settings</summary>
+        <div class="adv-body">
+          ${body}
+          <button type="button" class="adv-reset" id="adv-reset"><i class="fa-solid fa-rotate-left"></i> Reset advanced settings</button>
+        </div>
+      </details>`;
+  }
+
+  dom.fields.innerHTML = html;
 }
 
 function refreshFieldState() {
@@ -2916,7 +3124,7 @@ function updateFieldVisibility() {
 
 function readSettings() {
   settings.ratio = dom.ratio.value;
-  settings.duration = Math.max(MIN_DURATION, Number(dom.duration.value) || 5);
+  settings.duration = Math.max(1 / FPS, num(dom.duration.value, 5));
   settings.color = dom.color.value;
   settings.bg = dom.bg.value;
 
@@ -2926,7 +3134,7 @@ function readSettings() {
     const input = $(fieldElementId(field));
     if (!input) return;
 
-    const value = ['range', 'number', 'percent'].includes(field.type) ? Number(input.value) : input.value;
+    const value = ['range', 'number', 'percent'].includes(field.type) ? num(input.value, field.default) : input.value;
     settings[field.key] = value;
     activeTool.values[field.key] = value;
   });
@@ -2960,7 +3168,7 @@ function route() {
 }
 
 const previewCtx = dom.canvas.getContext('2d');
-const player = { playing: true, startedAt: 0, time: 0, shownDuration: 0 };
+const player = { playing: true, time: 0, shownDuration: 0, lastTimestamp: 0 };
 
 const MIRRORED_ALIGN = { left: 'right', right: 'left' };
 
@@ -2997,17 +3205,48 @@ function drawMirrored(ctx, width, drawContent) {
   }
 }
 
+// Start delay first, then videos shorter than the fit length play the same
+// animation sped up, so the intro, the main motion and the outro always fit.
+// Longer videos keep the intro/outro speed and stretch the main motion
+// (counting, filling) instead. Both can be changed in Advanced settings.
 function drawToolContent(ctx, tool, width, height, time, duration) {
+  const delay = probing ? 0 : Math.max(0, num(settings.delay, 0));
+  const real = duration - delay;
+  let t = time - delay;
+  let d = real;
+
+  if (real <= 0.001 || t < 0) return;
+
+  if (settings.fit !== 'off') {
+    const reference = Math.max(0.5, num(settings.ref, REFERENCE_DURATION));
+    if (d < reference) {
+      t *= reference / d;
+      d = reference;
+    }
+  }
+
+  timing = computeTiming(d);
+  timing.frame = (d / real) / FPS;
+
   if (tool.isRtl && tool.isRtl()) {
-    drawMirrored(ctx, width, () => tool.draw(ctx, width, height, time, duration));
+    drawMirrored(ctx, width, () => tool.draw(ctx, width, height, t, d));
     return;
   }
-  tool.draw(ctx, width, height, time, duration);
+  tool.draw(ctx, width, height, t, d);
 }
 
 const boundsProbe = { canvas: document.createElement('canvas'), key: '', bounds: null };
 
 function getContentBounds(tool, duration) {
+  probing = true;
+  try {
+    return measureContentBounds(tool, duration);
+  } finally {
+    probing = false;
+  }
+}
+
+function measureContentBounds(tool, duration) {
   const key = [
     tool.id,
     imageState.img ? imageState.token : 0,
@@ -3055,25 +3294,54 @@ function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
 
-function getMaxOverlayScale(bounds, width, height) {
+// Content that already spans the whole frame on an axis (full-width banner,
+// film-leader crosshair) is full-bleed, so it gets no safe margin there and
+// keeps its natural size instead of shrinking inwards on every ratio.
+function getOverlayMargins(bounds, width, height) {
   const margin = Math.min(width, height) * OVERLAY_MARGIN;
+  return {
+    x: bounds.width >= 0.985 ? 0 : margin,
+    y: bounds.height >= 0.985 ? 0 : margin,
+  };
+}
+
+function getMaxOverlayScale(bounds, width, height) {
+  const margins = getOverlayMargins(bounds, width, height);
   return Math.min(
-    (width - margin * 2) / (bounds.width * width),
-    (height - margin * 2) / (bounds.height * height)
+    (width - margins.x * 2) / (bounds.width * width),
+    (height - margins.y * 2) / (bounds.height * height)
   );
 }
 
-function initializeOverlaySize() {
-  if (!activeTool.overlay || activeTool.sizeReady) return;
-
+// The overlay size is stored as an absolute scale (1 = natural size, measured
+// against the short side of the video), so it means the same thing on every
+// ratio. The percent slider is just a view of it: 100% = biggest that fits
+// the current ratio, and it is recalculated whenever the ratio changes.
+function getCurrentMaxScale() {
   const [width, height] = getVideoSize(PREVIEW_SHORT_SIDE);
-  const maxScale = getMaxOverlayScale(getContentBounds(activeTool, settings.duration), width, height);
-  const percent = clamp(Math.round(100 / maxScale), 1, 100);
+  return getMaxOverlayScale(getContentBounds(activeTool, settings.duration), width, height);
+}
 
-  ['field-size', 'field-size-number'].forEach((id) => { $(id).value = percent; });
+function syncOverlaySlider() {
+  if (!activeTool || !activeTool.overlay) return;
+
+  const percent = clamp(Math.round(activeTool.overlayScale / getCurrentMaxScale() * 100), 1, 10000);
+  ['field-size', 'field-size-number'].forEach((id) => {
+    const input = $(id);
+    if (input) input.value = percent;
+  });
   activeTool.values.size = percent;
   settings.size = percent;
-  activeTool.sizeReady = true;
+}
+
+function initializeOverlaySize() {
+  if (!activeTool.overlay) return;
+
+  if (!activeTool.sizeReady) {
+    activeTool.overlayScale = Math.min(1, getCurrentMaxScale());
+    activeTool.sizeReady = true;
+  }
+  syncOverlaySlider();
 }
 
 function alignOverlayAxis(side, startSide, endSide, available, length, margin) {
@@ -3083,9 +3351,8 @@ function alignOverlayAxis(side, startSide, endSide, available, length, margin) {
 }
 
 function getOverlayTransform(bounds, width, height) {
-  const margin = Math.min(width, height) * OVERLAY_MARGIN;
-  const percent = clamp(Number(settings.size) || 100, 1, 100);
-  const scale = (percent / 100) * getMaxOverlayScale(bounds, width, height);
+  const margins = getOverlayMargins(bounds, width, height);
+  const scale = activeTool.overlayScale || 1;
   const boxX = bounds.left * width;
   const boxY = bounds.top * height;
   const boxWidth = bounds.width * width;
@@ -3098,20 +3365,27 @@ function getOverlayTransform(bounds, width, height) {
 
   if (settings.position && settings.position !== 'auto') {
     const [vertical, horizontal] = settings.position === 'center' ? ['middle', 'center'] : settings.position.split('-');
-    left = alignOverlayAxis(horizontal, 'left', 'right', width, scaledWidth, margin);
-    top = alignOverlayAxis(vertical, 'top', 'bottom', height, scaledHeight, margin);
+    left = alignOverlayAxis(horizontal, 'left', 'right', width, scaledWidth, margins.x);
+    top = alignOverlayAxis(vertical, 'top', 'bottom', height, scaledHeight, margins.y);
   }
 
-  left = clamp(left, margin, width - margin - scaledWidth);
-  top = clamp(top, margin, height - margin - scaledHeight);
+  if (scaledWidth <= width - margins.x * 2) left = clamp(left, margins.x, width - margins.x - scaledWidth);
+  if (scaledHeight <= height - margins.y * 2) top = clamp(top, margins.y, height - margins.y - scaledHeight);
 
   return { x: left - boxX * scale, y: top - boxY * scale, scale };
 }
 
-function renderFrame(ctx, width, height, time) {
-  ctx.fillStyle = settings.bg;
-  ctx.fillRect(0, 0, width, height);
+const effectsLayer = { canvas: null, ctx: null };
 
+function hasFrameEffects() {
+  return num(settings.opacity, 100) !== 100
+    || num(settings.rotate, 0) !== 0
+    || num(settings.offsetX, 0) !== 0
+    || num(settings.offsetY, 0) !== 0
+    || settings.flip === 'on';
+}
+
+function paintTool(ctx, width, height, time) {
   if (!activeTool.overlay) {
     drawToolContent(ctx, activeTool, width, height, time, settings.duration);
     return;
@@ -3125,6 +3399,39 @@ function renderFrame(ctx, width, height, time) {
   ctx.restore();
 }
 
+function renderFrame(ctx, width, height, time) {
+  ctx.fillStyle = settings.bg;
+  ctx.fillRect(0, 0, width, height);
+
+  if (!hasFrameEffects()) {
+    paintTool(ctx, width, height, time);
+    return;
+  }
+
+  // Opacity, rotation, nudge and mirror are applied to the finished tool
+  // drawing, so they work the same for every tool.
+  if (!effectsLayer.canvas) {
+    effectsLayer.canvas = document.createElement('canvas');
+    effectsLayer.ctx = effectsLayer.canvas.getContext('2d');
+  }
+  if (effectsLayer.canvas.width !== width || effectsLayer.canvas.height !== height) {
+    effectsLayer.canvas.width = width;
+    effectsLayer.canvas.height = height;
+  } else {
+    effectsLayer.ctx.clearRect(0, 0, width, height);
+  }
+
+  paintTool(effectsLayer.ctx, width, height, time);
+
+  ctx.save();
+  ctx.globalAlpha = clamp(num(settings.opacity, 100) / 100, 0, 1);
+  ctx.translate(width / 2 + num(settings.offsetX, 0) / 100 * width, height / 2 + num(settings.offsetY, 0) / 100 * height);
+  ctx.rotate(num(settings.rotate, 0) * Math.PI / 180);
+  ctx.scale(settings.flip === 'on' ? -1 : 1, 1);
+  ctx.drawImage(effectsLayer.canvas, -width / 2, -height / 2);
+  ctx.restore();
+}
+
 function setPlayButton(isPlaying) {
   dom.play.innerHTML = isPlaying
     ? '<i class="fa-solid fa-pause"></i> Pause'
@@ -3133,7 +3440,6 @@ function setPlayButton(isPlaying) {
 
 function restartPlayer() {
   player.playing = true;
-  player.startedAt = performance.now();
   player.time = 0;
   setPlayButton(true);
 }
@@ -3155,8 +3461,14 @@ function playerLoop(now) {
     dom.scrub.max = settings.duration * 100;
   }
 
+  // Advance by the time that passed instead of recomputing from a start time,
+  // so changing the duration while playing never makes the preview jump.
+  const elapsed = player.lastTimestamp ? Math.min(0.25, (now - player.lastTimestamp) / 1000) : 0;
+  player.lastTimestamp = now;
+
   if (player.playing) {
-    player.time = ((now - player.startedAt) / 1000) % settings.duration;
+    player.time += elapsed;
+    if (player.time >= settings.duration) player.time %= settings.duration;
     dom.scrub.value = player.time * 100;
   }
   player.time = Math.min(player.time, settings.duration - 0.001);
@@ -3457,6 +3769,22 @@ dom.fields.addEventListener('input', (event) => {
   const pair = getPairedInput(event.target);
   if (pair && event.target.value !== '') pair.value = event.target.value;
   refreshFieldState();
+
+  if (activeTool && activeTool.overlay) {
+    if (event.target.id === 'field-size' || event.target.id === 'field-size-number') {
+      const percent = Number(event.target.value);
+      if (percent > 0) activeTool.overlayScale = percent / 100 * getCurrentMaxScale();
+    } else {
+      syncOverlaySlider();
+    }
+  }
+});
+
+[dom.ratio, dom.duration].forEach((input) => {
+  input.addEventListener('input', () => {
+    readSettings();
+    syncOverlaySlider();
+  });
 });
 
 dom.fields.addEventListener('change', (event) => {
@@ -3464,10 +3792,24 @@ dom.fields.addEventListener('change', (event) => {
   if (pair && event.target.type === 'number') event.target.value = pair.value;
 });
 
+dom.fields.addEventListener('toggle', (event) => {
+  if (event.target.matches && event.target.matches('details.advanced')) advancedOpen = event.target.open;
+}, true);
+
+dom.fields.addEventListener('click', (event) => {
+  if (!activeTool || !event.target.closest('#adv-reset')) return;
+
+  activeTool.fields.filter((field) => field.advanced).forEach((field) => {
+    const input = $(fieldElementId(field));
+    if (input) input.value = field.default;
+    activeTool.values[field.key] = field.default;
+  });
+  refreshFieldState();
+});
+
 dom.play.addEventListener('click', () => {
   player.playing = !player.playing;
   setPlayButton(player.playing);
-  if (player.playing) player.startedAt = performance.now() - player.time * 1000;
 });
 
 dom.scrub.addEventListener('input', (event) => {

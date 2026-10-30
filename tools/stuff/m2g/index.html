@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Motion Graphics Generator</title>
-  <meta name="description" content="Free motion graphics generator by Mahdi Yasser. Create animated titles, countdowns, counters, lower thirds and more, then export MP4 up to 1080p.">
+  <meta name="description" content="Free motion graphics generator by Mahdi Yasser. Create animated titles, countdowns, counters, lower thirds and more, then export MP4 up to 4K.">
   <meta name="author" content="Mahdi Yasser">
-  <meta name="theme-color" content="#0f1218">
+  <meta name="theme-color" content="#1a1e26">
   <meta property="og:title" content="Motion Graphics Generator by Mahdi Yasser">
-  <meta property="og:description" content="Pick a tool, preview it live, and export an MP4 up to 1080p.">
+  <meta property="og:description" content="Pick a tool, preview it live, and export an MP4 up to 4K.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://mahdiyasser.com/tools/stuff/m2g/">
   <meta property="og:image" content="https://mahdiyasser.com/tools/stuff/m2g/og.png">
@@ -143,7 +143,7 @@
               </div>
               <div>
                 <label for="duration">Duration (sec)</label>
-                <input type="number" id="duration" value="5" min="2" step="0.5">
+                <input type="number" id="duration" value="5" step="any">
               </div>
             </div>
 
@@ -163,6 +163,8 @@
               <option value="480">480p</option>
               <option value="720">720p</option>
               <option value="1080" selected>1080p</option>
+              <option value="1440">1440p (2K)</option>
+              <option value="2160">2160p (4K)</option>
             </select>
 
             <button id="export"><i class="fa-solid fa-download"></i> Export MP4</button>

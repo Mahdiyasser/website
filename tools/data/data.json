@@ -1,5 +1,15 @@
 [
     {
+        "id": 20,
+        "name": "Morse Studio",
+        "path": ".\/stuff\/mc",
+        "image": "..\/img\/morse-studio.png",
+        "tag": "Tool",
+        "style": "card",
+        "description": "Morse code app for everything that is morse",
+        "story": ""
+    },
+    {
         "id": 17,
         "name": "Dawwar",
         "path": ".\/stuff\/dawwar",

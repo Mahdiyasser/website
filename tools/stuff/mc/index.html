@@ -1,0 +1,1170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>VOIDWAVE · Morse Studio</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Orbitron:wght@600;800&family=Space+Grotesk:wght@400;600&display=swap">
+<style>
+:root{
+  --bg:#05060d;--panel:rgba(255,255,255,.04);--line:rgba(120,200,255,.16);
+  --a:#5ef2ff;--b:#9b6bff;--t:#e6ecff;--m:#7c86a8;
+  --ok:#4dffa6;--bad:#ff5c7a;--warn:#ffb84d;
+  --mono:"JetBrains Mono",ui-monospace,monospace;
+  --disp:Orbitron,system-ui,sans-serif;
+}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--t);font:15px/1.5 "Space Grotesk",system-ui,sans-serif;
+  padding-top:env(safe-area-inset-top);overflow-x:hidden;min-height:100dvh}
+
+/* Background */
+.bg{position:fixed;inset:0;z-index:-1;background:
+  radial-gradient(60% 50% at 12% 0,rgba(155,107,255,.24),transparent),
+  radial-gradient(50% 40% at 92% 100%,rgba(94,242,255,.16),transparent),
+  linear-gradient(rgba(120,200,255,.05) 1px,transparent 1px) 0 0/46px 46px,
+  linear-gradient(90deg,rgba(120,200,255,.05) 1px,transparent 1px) 0 0/46px 46px}
+
+/* Flash overlay */
+.flash-overlay{position:fixed;inset:0;z-index:200;background:#fff;opacity:0;pointer-events:none;transition:opacity .02s}
+.flash-overlay.on{opacity:1}
+
+/* Header */
+header{display:flex;align-items:center;justify-content:space-between;gap:10px;
+  flex-wrap:wrap;max-width:1100px;margin:auto;padding:14px 18px 8px}
+.brand{display:flex;align-items:center;gap:10px;font:800 20px var(--disp);letter-spacing:.18em}
+.brand>i{color:var(--a);filter:drop-shadow(0 0 8px var(--a))}
+.brand b span{color:var(--a)}
+.header-right{display:flex;align-items:center;gap:10px}
+.lamp{width:12px;height:12px;border-radius:50%;background:#1b2036;box-shadow:0 0 0 1px var(--line);flex-shrink:0;transition:.05s}
+.lamp.on{background:var(--a);box-shadow:0 0 16px 5px var(--a)}
+.sos-btn{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:10px;
+  border:1px solid var(--bad);background:rgba(255,92,122,.12);color:var(--bad);
+  font:700 12px var(--disp);letter-spacing:.1em;cursor:pointer;transition:.15s}
+.sos-btn:hover,.sos-btn.on{background:var(--bad);color:#fff;box-shadow:0 0 20px rgba(255,92,122,.5)}
+
+/* Settings bar */
+.settings-bar{display:flex;gap:8px;flex-wrap:wrap;max-width:1100px;margin:0 auto;padding:0 18px 10px}
+.settings-bar label{display:flex;align-items:center;gap:8px;padding:8px 12px;
+  border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--m);flex:1;min-width:140px}
+.settings-bar small{font-size:11px;white-space:nowrap}
+input[type=range]{accent-color:var(--a);flex:1;min-width:50px}
+output{min-width:3ch;text-align:right;color:var(--t);font-family:var(--mono)}
+
+/* Nav */
+nav{display:flex;gap:4px;max-width:1100px;margin:0 auto;padding:4px 18px 8px}
+nav button{flex:1;display:flex;gap:6px;align-items:center;justify-content:center;
+  padding:10px 4px;border-radius:12px;border:1px solid transparent;background:none;
+  color:var(--m);font:inherit;cursor:pointer;transition:.2s;font-size:13px;white-space:nowrap}
+nav button.active{color:var(--a);background:rgba(94,242,255,.08);border-color:var(--line)}
+nav button i{font-size:14px}
+
+/* Main */
+main{max-width:1100px;margin:auto;padding:8px 18px 40px}
+.tab{display:none}
+.tab.active{display:grid;gap:14px;animation:fadeIn .3s}
+@keyframes fadeIn{from{opacity:0;transform:translateY(6px)}}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+
+/* Cards */
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px;backdrop-filter:blur(10px)}
+.card h2{display:flex;gap:8px;align-items:center;margin-bottom:10px;
+  font:600 11px var(--disp);letter-spacing:.18em;text-transform:uppercase;color:var(--m)}
+.card h2 i{color:var(--a)}
+
+/* Text areas */
+textarea,.out{display:block;width:100%;min-height:110px;padding:12px;resize:vertical;
+  background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:12px;
+  color:var(--t);font:500 15px/1.7 var(--mono);outline:0;overflow:auto;
+  word-break:break-all;white-space:pre-wrap}
+.out{min-height:60px}
+textarea:focus{border-color:var(--a);box-shadow:0 0 0 3px rgba(94,242,255,.12)}
+input[type=text].field{display:block;width:100%;padding:12px;
+  background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:12px;
+  color:var(--t);font:500 15px var(--mono);outline:0;min-height:50px}
+input[type=text].field:focus{border-color:var(--a);box-shadow:0 0 0 3px rgba(94,242,255,.12)}
+select.field{display:block;padding:10px 12px;border-radius:12px;
+  border:1px solid var(--line);background:var(--panel);color:var(--t);
+  font:inherit;cursor:pointer;min-height:44px;outline:0}
+
+/* Rows + buttons */
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+.btn{display:inline-flex;gap:7px;align-items:center;padding:10px 14px;border-radius:12px;
+  border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--t);
+  font:inherit;cursor:pointer;transition:.15s;white-space:nowrap;font-size:14px;min-height:44px}
+.btn:hover{border-color:var(--a);box-shadow:0 0 14px rgba(94,242,255,.2)}
+.btn.pri{background:linear-gradient(135deg,var(--a),var(--b));color:#06070f;border:0;font-weight:600}
+.btn.rec{background:var(--bad);color:#fff;border-color:var(--bad)}
+.btn.active-btn{border-color:var(--a);color:var(--a);background:rgba(94,242,255,.1)}
+.btn.warn{border-color:var(--warn);color:var(--warn);background:rgba(255,184,77,.08)}
+
+/* Keyboard */
+.kb{display:grid;gap:5px;user-select:none;margin-top:10px}
+.kr{display:flex;gap:5px;justify-content:center}
+.k{flex:1;max-width:58px;min-height:46px;border-radius:10px;border:1px solid var(--line);
+  background:rgba(255,255,255,.06);color:var(--t);font:700 14px var(--mono);
+  cursor:pointer;touch-action:manipulation;display:grid;place-items:center;transition:.08s}
+.k:active,.k.pressed{background:var(--a);color:#000;transform:scale(.93)}
+.k.w{max-width:none;flex:3}
+.kb.mk .k{max-width:none;min-height:72px;font-size:20px}
+
+/* Quick phrases */
+.phrases{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.chip{padding:7px 13px;border-radius:20px;border:1px solid var(--line);
+  background:rgba(255,255,255,.04);color:var(--m);font-size:13px;
+  cursor:pointer;transition:.15s;white-space:nowrap}
+.chip:hover{border-color:var(--a);color:var(--a)}
+
+/* Telegraph pad */
+.pad{width:min(58vw,220px);aspect-ratio:1;margin:10px auto;border-radius:50%;
+  display:grid;place-items:center;border:1px solid var(--a);
+  background:radial-gradient(circle,rgba(94,242,255,.18),rgba(155,107,255,.08) 70%);
+  color:var(--a);font-size:44px;cursor:pointer;touch-action:none;user-select:none;
+  transition:.06s;box-shadow:inset 0 0 30px rgba(94,242,255,.15)}
+.pad.on{background:radial-gradient(circle,var(--a),var(--b));color:#000;
+  transform:scale(.96);box-shadow:0 0 60px 10px rgba(94,242,255,.5)}
+.hint{text-align:center;color:var(--m);font-size:13px;margin-top:8px}
+
+/* Speed meter */
+.speed-box{display:flex;align-items:center;gap:14px;padding:10px 16px;
+  border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.2);margin-top:10px}
+.speed-num{font:700 30px var(--disp);color:var(--a);min-width:2.5ch}
+.speed-label{color:var(--m);font-size:12px;letter-spacing:.1em;text-transform:uppercase}
+
+/* Learn tiles */
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(70px,1fr));gap:7px}
+.tile{display:grid;gap:5px;justify-items:center;padding:10px 4px;border-radius:12px;
+  border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--t);
+  cursor:pointer;font:700 18px var(--mono);transition:.15s;min-height:58px}
+.tile:hover{border-color:var(--a)}
+.tile.ok{border-color:var(--ok);box-shadow:0 0 18px rgba(77,255,166,.45)}
+.tile.bad{border-color:var(--bad);box-shadow:0 0 18px rgba(255,92,122,.45)}
+.dot,.dash{display:inline-block;height:6px;margin:0 2px;border-radius:3px;background:var(--a)}
+.dot{width:6px}.dash{width:18px}
+
+/* Score badge */
+.score-badge{display:inline-flex;gap:20px;padding:10px 16px;border-radius:14px;
+  border:1px solid var(--line);background:rgba(0,0,0,.2);font-size:14px;
+  color:var(--m);margin-top:10px;flex-wrap:wrap}
+.score-badge .num{font:700 20px var(--mono);color:var(--t);display:block}
+
+/* NATO grid */
+.nato-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:7px}
+.nato-item{display:flex;align-items:center;gap:10px;padding:8px 11px;
+  border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.03);cursor:pointer;transition:.15s}
+.nato-item:hover{border-color:var(--a)}
+.nato-l{font:700 16px var(--mono);color:var(--a);min-width:1.4em}
+.nato-w{color:var(--t);font-size:13px}
+.nato-m{color:var(--m);font:500 11px var(--mono);margin-left:auto}
+
+/* QSO table */
+.qso-table{display:grid;grid-template-columns:auto 1fr;gap:8px 18px;font-size:13px}
+.qso-code{font:700 14px var(--mono);color:var(--a);cursor:pointer;padding:3px 0;transition:.15s}
+.qso-code:hover{color:var(--t)}
+.qso-desc{color:var(--m);padding:3px 0;border-bottom:1px solid rgba(255,255,255,.04)}
+
+/* History */
+.hist-list{display:grid;gap:7px;max-height:300px;overflow-y:auto;padding-right:4px}
+.hist-list::-webkit-scrollbar{width:4px}
+.hist-list::-webkit-scrollbar-thumb{background:var(--line);border-radius:4px}
+.hist-item{padding:10px 12px;border:1px solid var(--line);border-radius:12px;
+  background:rgba(0,0,0,.2);cursor:pointer;transition:.15s}
+.hist-item:hover{border-color:var(--a)}
+.hi-t{font-weight:600;font-size:13px;color:var(--t)}
+.hi-m{font:500 11px var(--mono);color:var(--m);margin-top:3px;word-break:break-all;
+  overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.hi-ts{font-size:11px;color:var(--m);margin-top:4px;opacity:.6}
+
+/* Waveform */
+canvas{display:block;width:100%;height:110px;border-radius:12px;
+  background:rgba(0,0,0,.35);border:1px solid var(--line)}
+
+/* File drop */
+.drop{display:grid;gap:6px;place-items:center;margin-bottom:10px;padding:20px;
+  border:1.5px dashed var(--line);border-radius:14px;color:var(--m);text-align:center;cursor:pointer}
+.drop:hover,.drop.over{border-color:var(--a);color:var(--a)}
+.drop i{font-size:26px}
+.drop input{display:none}
+
+/* Stats */
+.stats{display:flex;gap:14px;flex-wrap:wrap;margin-top:8px;color:var(--m);font-size:13px}
+.status-line{color:var(--a);font-family:var(--mono);margin-top:10px;font-size:13px;min-height:1.4em}
+
+/* Speed test result */
+.st-result{margin-top:10px;padding:12px;border-radius:12px;border:1px solid var(--line);
+  background:rgba(0,0,0,.2);font:700 15px var(--mono);display:none}
+.st-result.ok{border-color:var(--ok);color:var(--ok)}
+.st-result.bad{border-color:var(--bad);color:var(--bad)}
+
+/* Sub-label */
+.sublabel{color:var(--m);font-size:13px;margin-bottom:10px;line-height:1.5}
+
+/* Divider */
+.divider{height:1px;background:var(--line);margin:12px 0}
+
+/* Mobile ───────────────────────────────────────────────── */
+@media(max-width:760px){
+  header{padding:12px 14px 6px}
+  .settings-bar{padding:0 14px 10px;gap:7px}
+  .settings-bar label{min-width:0}
+  .grid2{grid-template-columns:1fr}
+  nav{position:fixed;bottom:0;left:0;right:0;z-index:10;
+    padding:8px 8px calc(8px + env(safe-area-inset-bottom));
+    background:rgba(5,6,13,.96);backdrop-filter:blur(16px);
+    border-top:1px solid var(--line)}
+  nav button{flex-direction:column;gap:3px;font-size:10px;padding:7px 2px}
+  nav button i{font-size:17px}
+  main{padding:8px 14px 110px}
+  .pad{width:min(68vw,230px)}
+  .kb .k{min-height:44px}
+  .kb.mk .k{min-height:68px}
+  .btn{padding:10px 11px;font-size:13px}
+  .sos-btn{padding:7px 11px;font-size:11px}
+  .brand{font-size:17px;letter-spacing:.14em}
+  .tiles{grid-template-columns:repeat(auto-fill,minmax(62px,1fr))}
+  textarea,.out{font-size:14px}
+}
+@media(max-width:420px){
+  .brand{font-size:15px}
+  .card{padding:12px}
+  main{padding-left:12px;padding-right:12px}
+}
+</style>
+</head>
+<body>
+<div class="bg"></div>
+<div class="flash-overlay" id="flashOverlay"></div>
+
+<header>
+  <div class="brand">
+    <i class="fa-solid fa-tower-broadcast"></i>
+    <b>VOID<span>WAVE</span></b>
+    <span class="lamp" id="lamp"></span>
+  </div>
+  <div class="header-right">
+    <button class="sos-btn" id="sosBtn"><i class="fa-solid fa-triangle-exclamation"></i>SOS</button>
+  </div>
+</header>
+
+<div class="settings-bar">
+  <label>
+    <i class="fa-solid fa-gauge-high"></i>
+    <input type="range" id="wpm" min="5" max="40" value="15">
+    <output id="wpmOut"></output><small>WPM</small>
+  </label>
+  <label>
+    <i class="fa-solid fa-wave-square"></i>
+    <input type="range" id="hz" min="300" max="1200" step="10" value="600">
+    <output id="hzOut"></output><small>Hz</small>
+  </label>
+</div>
+
+<nav>
+  <button class="active" data-tab="translate"><i class="fa-solid fa-language"></i>Translate</button>
+  <button data-tab="key"><i class="fa-solid fa-satellite-dish"></i>Create</button>
+  <button data-tab="analyse"><i class="fa-solid fa-microscope"></i>Analyse</button>
+  <button data-tab="learn"><i class="fa-solid fa-graduation-cap"></i>Learn</button>
+  <button data-tab="tools"><i class="fa-solid fa-toolbox"></i>Tools</button>
+</nav>
+
+<main>
+  <!-- ═══ TRANSLATE ═══════════════════════════════════════════════════════════ -->
+  <section class="tab active" id="translate">
+    <div class="grid2">
+      <div class="card">
+        <h2><i class="fa-solid fa-font"></i>Text</h2>
+        <textarea id="txt" inputmode="none" spellcheck="false" placeholder="Type a message…"></textarea>
+      </div>
+      <div class="card">
+        <h2><i class="fa-solid fa-ellipsis"></i>Morse</h2>
+        <textarea id="mor" inputmode="none" spellcheck="false" placeholder="... --- ..."></textarea>
+      </div>
+    </div>
+    <div class="card">
+      <h2><i class="fa-solid fa-keyboard"></i>Keyboard</h2>
+      <div class="kb" id="kb"></div>
+      <div class="row">
+        <button class="btn pri" id="tPlay"><i class="fa-solid fa-play"></i>Play</button>
+        <button class="btn" id="tFlash"><i class="fa-solid fa-lightbulb"></i>Flash</button>
+        <button class="btn" id="tVibe"><i class="fa-solid fa-mobile-screen-button"></i>Vibe</button>
+        <button class="btn" id="tWav"><i class="fa-solid fa-download"></i>WAV</button>
+        <button class="btn" id="tCopy"><i class="fa-regular fa-copy"></i>Copy</button>
+        <button class="btn" id="tShare"><i class="fa-solid fa-share-nodes"></i>Share</button>
+        <button class="btn" id="tClear"><i class="fa-solid fa-trash"></i></button>
+      </div>
+    </div>
+    <div class="card">
+      <h2><i class="fa-solid fa-bookmark"></i>Quick phrases · tap to insert</h2>
+      <div class="phrases" id="phrases"></div>
+    </div>
+  </section>
+
+  <!-- ═══ CREATE / KEY ════════════════════════════════════════════════════════ -->
+  <section class="tab" id="key">
+    <div class="grid2">
+      <div class="card">
+        <h2><i class="fa-solid fa-satellite-dish"></i>Telegraph key</h2>
+        <div class="pad" id="pad"><i class="fa-solid fa-hand-pointer"></i></div>
+        <p class="hint">Tap · dot &nbsp;·&nbsp; Hold · dash &nbsp;·&nbsp; Space bar works too</p>
+        <div class="speed-box" id="keyerSpeed" style="display:none">
+          <div class="speed-num" id="keyerWpm">—</div>
+          <div>
+            <div class="speed-label">WPM</div>
+            <div style="color:var(--m);font-size:12px">live estimate</div>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <h2><i class="fa-solid fa-ellipsis"></i>Signal</h2>
+        <div class="out" id="kMor"></div>
+        <h2 style="margin-top:14px"><i class="fa-solid fa-font"></i>Decoded</h2>
+        <div class="out" id="kTxt"></div>
+        <div class="row">
+          <button class="btn pri" id="kPlay"><i class="fa-solid fa-play"></i>Play</button>
+          <button class="btn" id="kFlash"><i class="fa-solid fa-lightbulb"></i>Flash</button>
+          <button class="btn" id="kVibe"><i class="fa-solid fa-mobile-screen-button"></i>Vibe</button>
+          <button class="btn" id="kWav"><i class="fa-solid fa-download"></i>WAV</button>
+          <button class="btn" id="kBack"><i class="fa-solid fa-delete-left"></i></button>
+          <button class="btn" id="kClear"><i class="fa-solid fa-trash"></i></button>
+          <button class="btn" id="kSend"><i class="fa-solid fa-share"></i>→ Translate</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══ ANALYSE ═════════════════════════════════════════════════════════════ -->
+  <section class="tab" id="analyse">
+    <div class="grid2">
+      <div class="card">
+        <h2><i class="fa-solid fa-waveform-lines"></i>Signal source</h2>
+        <label class="drop" id="drop">
+          <i class="fa-solid fa-file-audio"></i>
+          <span id="aName">Drop an audio file or tap to browse</span>
+          <input type="file" id="aFile" accept="audio/*">
+        </label>
+        <canvas id="scope"></canvas>
+        <div class="row">
+          <button class="btn pri" id="aMic"><i class="fa-solid fa-microphone"></i><span>Listen live</span></button>
+        </div>
+      </div>
+      <div class="card">
+        <h2><i class="fa-solid fa-ellipsis"></i>Detected signal</h2>
+        <div class="out" id="aMor"></div>
+        <h2 style="margin-top:14px"><i class="fa-solid fa-font"></i>Decoded</h2>
+        <div class="out" id="aTxt"></div>
+        <div class="stats" id="aStat"></div>
+        <div class="row" style="margin-top:12px">
+          <button class="btn" id="aCopy"><i class="fa-regular fa-copy"></i>Copy decoded</button>
+          <button class="btn" id="aSend"><i class="fa-solid fa-share"></i>→ Translate</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══ LEARN ════════════════════════════════════════════════════════════════ -->
+  <section class="tab" id="learn">
+    <div class="card">
+      <h2><i class="fa-solid fa-book-open"></i>Morse chart · tap any character to hear it</h2>
+      <div class="tiles" id="tiles"></div>
+      <div class="row" style="margin-top:14px">
+        <button class="btn pri" id="qToggle"><i class="fa-solid fa-ear-listen"></i><span>Start ear training</span></button>
+        <button class="btn" id="qReplay"><i class="fa-solid fa-rotate-right"></i>Replay</button>
+        <select class="field" id="qDiff">
+          <option value="basic">Letters only</option>
+          <option value="num">Letters + numbers</option>
+          <option value="all">Expert (all chars)</option>
+        </select>
+      </div>
+      <div class="score-badge" id="scoreBadge" style="display:none">
+        <div>Score <span class="num" id="scoreNum">0</span></div>
+        <div>Streak <span class="num" id="streakNum">0</span></div>
+        <div>Best <span class="num" id="bestNum">0</span></div>
+      </div>
+      <div class="status-line" id="qStatus"></div>
+    </div>
+
+    <div class="card">
+      <h2><i class="fa-solid fa-headphones"></i>Speed test · hear it, type it</h2>
+      <p class="sublabel">A morse signal plays — decode it and type what you hear. Press Enter to submit.</p>
+      <div class="row" style="margin-bottom:12px">
+        <button class="btn pri" id="stStart"><i class="fa-solid fa-play"></i>Play signal</button>
+        <button class="btn" id="stReplay"><i class="fa-solid fa-rotate-right"></i>Replay</button>
+        <select class="field" id="stDiff">
+          <option value="easy">Easy words</option>
+          <option value="prowords">Prosigns</option>
+          <option value="random">Random letters</option>
+        </select>
+      </div>
+      <input type="text" class="field" id="stInput" placeholder="Type what you hear… then press Enter"
+        autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false">
+      <div class="st-result" id="stResult"></div>
+      <div class="score-badge" id="stScore" style="display:none">
+        <div>Correct <span class="num" id="stRight">0</span></div>
+        <div>Wrong <span class="num" id="stWrong">0</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><i class="fa-solid fa-flag"></i>NATO phonetic alphabet · tap to hear</h2>
+      <div class="nato-grid" id="natoGrid"></div>
+    </div>
+  </section>
+
+  <!-- ═══ TOOLS ════════════════════════════════════════════════════════════════ -->
+  <section class="tab" id="tools">
+    <div class="grid2">
+      <div class="card">
+        <h2><i class="fa-solid fa-clock-rotate-left"></i>History · tap to replay</h2>
+        <div class="hist-list" id="histList">
+          <div style="color:var(--m);font-size:13px;padding:6px">No transmissions yet.</div>
+        </div>
+        <div class="row">
+          <button class="btn" id="hClear"><i class="fa-solid fa-trash"></i>Clear</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2><i class="fa-solid fa-code"></i>QSO reference · tap code to hear it</h2>
+        <div class="qso-table" id="qsoTable"></div>
+      </div>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <h2><i class="fa-solid fa-lightbulb"></i>Flash mode</h2>
+        <p class="sublabel">Flashes the screen in morse pattern — useful for visual signaling.</p>
+        <textarea id="flashTxt" style="min-height:80px" placeholder="Text to flash…" spellcheck="false"></textarea>
+        <div class="row">
+          <button class="btn pri" id="flashPlay"><i class="fa-solid fa-lightbulb"></i>Flash</button>
+          <button class="btn" id="flashStop"><i class="fa-solid fa-stop"></i>Stop</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2><i class="fa-solid fa-mobile-screen-button"></i>Vibration mode</h2>
+        <p class="sublabel">Feel the morse pattern through your phone's vibration motor.</p>
+        <textarea id="vibTxt" style="min-height:80px" placeholder="Text to vibrate…" spellcheck="false"></textarea>
+        <div class="row">
+          <button class="btn pri" id="vibPlay"><i class="fa-solid fa-mobile-screen-button"></i>Vibrate</button>
+        </div>
+        <div class="status-line" id="vibStatus"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+// ─── Utilities ────────────────────────────────────────────────────────────────
+const $ = (s, r=document) => r.querySelector(s);
+const $$ = (s, r=document) => [...r.querySelectorAll(s)];
+
+// ─── Morse Engine ─────────────────────────────────────────────────────────────
+const Morse = {
+  table: {
+    A:'.-',B:'-...',C:'-.-.',D:'-..',E:'.',F:'..-.',G:'--.',H:'....',I:'..',J:'.---',
+    K:'-.-',L:'.-..',M:'--',N:'-.',O:'---',P:'.--.',Q:'--.-',R:'.-.',S:'...',T:'-',
+    U:'..-',V:'...-',W:'.--',X:'-..-',Y:'-.--',Z:'--..',
+    0:'-----',1:'.----',2:'..---',3:'...--',4:'....-',5:'.....',
+    6:'-....',7:'--...',8:'---..',9:'----.',
+    '.':'.-.-.-',',':'--..--','?':'..--..','!':'-.-.--','/':'-..-.','@':'.--.-.', '-':'-....-',
+    '=':'-...-','+':'.-.-.',';':'-.-.-.', ':':'---...',
+    '(':'-.--.',')':'-.--.-','&':'.-...','"':'.-..-.'},
+  reverse:{},
+  init(){ this.reverse = Object.fromEntries(Object.entries(this.table).map(([k,v])=>[v,k])); },
+  clean: m => m.replace(/[·•]/g,'.').replace(/[−–—_]/g,'-'),
+  hasSignal: m => /[.-]/.test(Morse.clean(m)),
+  encode(text){
+    return text.toUpperCase().split(/\s+/).filter(Boolean)
+      .map(w=>[...w].filter(c=>this.table[c]).map(c=>this.table[c]).join(' '))
+      .filter(Boolean).join(' / ');
+  },
+  decode(m){
+    return this.clean(m).split('/')
+      .map(w=>w.trim().split(/\s+/).filter(Boolean).map(c=>this.reverse[c]||'?').join(''))
+      .filter(Boolean).join(' ');
+  },
+  timeline(m, u){
+    const out=[];
+    this.clean(m).split('/').forEach((word,wi)=>{
+      if(wi) out.push({on:false,ms:7*u});
+      word.trim().split(/\s+/).filter(Boolean).forEach((letter,li)=>{
+        if(li) out.push({on:false,ms:3*u});
+        [...letter].forEach((s,si)=>{
+          if(si) out.push({on:false,ms:u});
+          out.push({on:true,ms:(s==='.'?1:3)*u});
+        });
+      });
+    });
+    return out;
+  },
+  glyph: m => [...m].map(c=>`<span class="${c==='.'?'dot':'dash'}"></span>`).join('')
+};
+Morse.init();
+
+// ─── Settings ─────────────────────────────────────────────────────────────────
+const Settings = {
+  get wpm(){ return +$('#wpm').value; },
+  get hz(){ return +$('#hz').value; },
+  get unit(){ return 1200/this.wpm; },
+  init(){
+    $$('.settings-bar input').forEach(input=>{
+      const out = $('#'+input.id+'Out');
+      const sync = ()=>{ out.textContent = input.value; };
+      input.addEventListener('input',sync); sync();
+    });
+  }
+};
+
+const Lamp = on => $('#lamp').classList.toggle('on', on);
+
+// ─── Flash ────────────────────────────────────────────────────────────────────
+const Flash = {
+  timers:[],
+  stop(){ this.timers.forEach(clearTimeout); this.timers=[]; $('#flashOverlay').classList.remove('on'); },
+  play(morse){
+    this.stop();
+    if(!Morse.hasSignal(morse)) return;
+    const tl = Morse.timeline(morse, Settings.unit);
+    let t=0;
+    tl.forEach(seg=>{
+      if(seg.on){
+        this.timers.push(setTimeout(()=>$('#flashOverlay').classList.add('on'), t));
+        this.timers.push(setTimeout(()=>$('#flashOverlay').classList.remove('on'), t+seg.ms));
+      }
+      t+=seg.ms;
+    });
+    this.timers.push(setTimeout(()=>this.stop(), t+200));
+  }
+};
+
+// ─── Vibration ────────────────────────────────────────────────────────────────
+const Vibe = {
+  supported(){ return !!navigator.vibrate; },
+  play(morse){
+    if(!this.supported()) return false;
+    const tl = Morse.timeline(morse, Settings.unit);
+    // navigator.vibrate expects [on, off, on, off…]
+    const pattern = tl.map(s=>s.ms);
+    if(tl.length && !tl[0].on) pattern.unshift(0);
+    navigator.vibrate(pattern);
+    return true;
+  },
+  stop(){ if(this.supported()) navigator.vibrate(0); }
+};
+
+// ─── History ──────────────────────────────────────────────────────────────────
+const History = {
+  items:[],
+  add(text, morse){
+    if(!text.trim()||!morse.trim()) return;
+    this.items.unshift({text:text.slice(0,120), morse:morse.slice(0,300), ts:new Date()});
+    if(this.items.length>25) this.items.pop();
+    this.render();
+  },
+  render(){
+    const list = $('#histList');
+    if(!this.items.length){
+      list.innerHTML='<div style="color:var(--m);font-size:13px;padding:6px">No transmissions yet.</div>';
+      return;
+    }
+    list.innerHTML = this.items.map((item,i)=>`
+      <div class="hist-item" data-i="${i}">
+        <div class="hi-t">${item.text}</div>
+        <div class="hi-m">${item.morse}</div>
+        <div class="hi-ts">${item.ts.toLocaleTimeString()}</div>
+      </div>`).join('');
+    $$('.hist-item',list).forEach(el=>
+      el.addEventListener('click',()=>Sound.play(this.items[+el.dataset.i].morse)));
+  },
+  init(){ $('#hClear').onclick=()=>{ this.items=[]; this.render(); }; }
+};
+
+// ─── Sound ────────────────────────────────────────────────────────────────────
+const Sound = {
+  ctx:null, src:null, osc:null, timers:[], done:null,
+  context(){
+    this.ctx ??= new (window.AudioContext||window.webkitAudioContext)();
+    if(this.ctx.state==='suspended') this.ctx.resume();
+    return this.ctx;
+  },
+  render(morse,rate){
+    const tl = Morse.timeline(morse,Settings.unit);
+    const lead = Math.round(rate*0.1);
+    const total = tl.reduce((a,s)=>a+s.ms,0);
+    const data = new Float32Array(lead*2+Math.round(total/1000*rate)+64);
+    const freq = Settings.hz;
+    let p=lead;
+    tl.forEach(seg=>{
+      const n=Math.round(seg.ms/1000*rate);
+      if(seg.on){
+        const ramp=Math.min(n/2,rate*0.005);
+        for(let i=0;i<n;i++) data[p+i]=Math.sin(2*Math.PI*freq*(p+i)/rate)*Math.min(1,i/ramp,(n-i)/ramp)*0.6;
+      }
+      p+=n;
+    });
+    return {data,tl};
+  },
+  play(morse,done){
+    this.stop();
+    if(!Morse.hasSignal(morse)) return false;
+    const c=this.context();
+    const {data,tl}=this.render(morse,c.sampleRate);
+    const buffer=c.createBuffer(1,data.length,c.sampleRate);
+    buffer.copyToChannel(data,0);
+    const src=c.createBufferSource();
+    src.buffer=buffer; src.connect(c.destination); src.start();
+    this.src=src; this.done=done;
+    let t=100;
+    tl.forEach(seg=>{
+      if(seg.on){
+        this.timers.push(setTimeout(()=>Lamp(true),t));
+        this.timers.push(setTimeout(()=>Lamp(false),t+seg.ms));
+      }
+      t+=seg.ms;
+    });
+    this.timers.push(setTimeout(()=>this.stop(),t+120));
+    return true;
+  },
+  stop(){
+    this.timers.forEach(clearTimeout); this.timers=[];
+    try{ this.src?.stop(); }catch{}
+    this.src=null; Lamp(false);
+    const cb=this.done; this.done=null; cb?.();
+  },
+  tone(on){
+    const c=this.context();
+    if(on&&!this.osc){
+      const osc=c.createOscillator(), gain=c.createGain();
+      osc.frequency.value=Settings.hz; gain.gain.value=0.25;
+      osc.connect(gain).connect(c.destination); osc.start(); this.osc=osc;
+    } else if(!on&&this.osc){ this.osc.stop(); this.osc=null; }
+  },
+  download(morse){
+    if(!Morse.hasSignal(morse)) return;
+    const rate=44100, {data}=this.render(morse,rate);
+    const v=new DataView(new ArrayBuffer(44+data.length*2));
+    const text=(o,s)=>[...s].forEach((ch,i)=>v.setUint8(o+i,ch.charCodeAt(0)));
+    text(0,'RIFF'); v.setUint32(4,36+data.length*2,true);
+    text(8,'WAVEfmt '); v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
+    v.setUint32(24,rate,true); v.setUint32(28,rate*2,true); v.setUint16(32,2,true); v.setUint16(34,16,true);
+    text(36,'data'); v.setUint32(40,data.length*2,true);
+    data.forEach((x,i)=>v.setInt16(44+i*2,Math.max(-1,Math.min(1,x))*32767,true));
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([v],{type:'audio/wav'}));
+    a.download='voidwave-morse.wav'; a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+  }
+};
+
+// ─── Bind play helper ─────────────────────────────────────────────────────────
+const bindPlay=(btn,getMorse)=>{
+  const icon=$('i',btn);
+  const reset=()=>{ btn.classList.remove('live'); icon.className='fa-solid fa-play'; };
+  btn.addEventListener('click',()=>{
+    if(btn.classList.contains('live')) return Sound.stop();
+    if(Sound.play(getMorse(),reset)){ btn.classList.add('live'); icon.className='fa-solid fa-stop'; }
+  });
+};
+
+// ─── Keyboard ─────────────────────────────────────────────────────────────────
+const Keyboard = {
+  target:null,
+  textRows:['1234567890','QWERTYUIOP','ASDFGHJKL','ZXCVBNM','.,?!/@-=+;'],
+  init(defaultTarget){
+    this.target=defaultTarget;
+    $$('textarea').forEach(f=>f.addEventListener('focus',()=>{ this.target=f; this.render(); }));
+    $('#kb').addEventListener('pointerdown',e=>{
+      const key=e.target.closest('.k'); if(!key) return;
+      e.preventDefault();
+      key.classList.add('pressed');
+      setTimeout(()=>key.classList.remove('pressed'),150);
+      this.type(key.dataset.v);
+    });
+    this.render();
+  },
+  key:(v,label,cls='')=>`<button class="k ${cls}" data-v="${v}">${label}</button>`,
+  render(){
+    const kb=$('#kb'), morse=this.target===$('#mor');
+    kb.classList.toggle('mk',morse);
+    if(morse){
+      kb.innerHTML='<div class="kr">'
+        +this.key('.','<span class="dot"></span>')
+        +this.key('-','<span class="dash"></span>')
+        +this.key(' ','<i class="fa-solid fa-grip-lines-vertical"></i>','w')
+        +this.key(' / ','<i class="fa-solid fa-slash"></i>')
+        +this.key('\b','<i class="fa-solid fa-delete-left"></i>')
+        +'</div>';
+      return;
+    }
+    kb.innerHTML=this.textRows.map(r=>`<div class="kr">${[...r].map(c=>this.key(c,c)).join('')}</div>`).join('')
+      +'<div class="kr">'+this.key(' ','<i class="fa-solid fa-ellipsis"></i>','w')+this.key('\b','<i class="fa-solid fa-delete-left"></i>')+'</div>';
+  },
+  type(v){
+    const f=this.target; if(!f) return;
+    f.value=v==='\b'?f.value.slice(0,-1):f.value+v;
+    f.dispatchEvent(new Event('input'));
+  }
+};
+
+// ─── Quick phrases ────────────────────────────────────────────────────────────
+const PHRASES=[
+  {l:'CQ CQ',v:'CQ CQ CQ'},{l:'SOS',v:'SOS'},{l:'73',v:'73'},{l:'88',v:'88'},
+  {l:'QSL',v:'QSL'},{l:'QTH?',v:'QTH'},{l:'QRZ?',v:'QRZ'},{l:'DE',v:'DE'},
+  {l:'AR',v:'AR'},{l:'SK',v:'SK'},{l:'Hello',v:'HELLO'},{l:'Good morning',v:'GOOD MORNING'},
+  {l:'Thank you',v:'THANK YOU'},{l:'Roger',v:'ROGER'},{l:'Wilco',v:'WILCO'},
+  {l:'Wait',v:'WAIT'},{l:'Over',v:'OVER'},{l:'Out',v:'OUT'},
+];
+
+// ─── Translator ───────────────────────────────────────────────────────────────
+const Translator = {
+  init(){
+    const txt=$('#txt'), mor=$('#mor');
+    txt.addEventListener('input',()=>{ mor.value=Morse.encode(txt.value); });
+    mor.addEventListener('input',()=>{ txt.value=Morse.decode(mor.value); });
+
+    bindPlay($('#tPlay'),()=>mor.value);
+    // Also add to history when play is pressed
+    $('#tPlay').addEventListener('click',()=>{
+      if(txt.value.trim()) History.add(txt.value,mor.value);
+    });
+
+    $('#tFlash').onclick=()=>{ Flash.play(mor.value); History.add(txt.value,mor.value); };
+    $('#tVibe').onclick=()=>{
+      if(!Vibe.play(mor.value)) alert('Vibration not supported on this device.');
+      else History.add(txt.value,mor.value);
+    };
+    $('#tWav').onclick=()=>{ Sound.download(mor.value); History.add(txt.value,mor.value); };
+    $('#tCopy').onclick=()=>{
+      navigator.clipboard?.writeText(mor.value);
+      const btn=$('#tCopy');
+      btn.innerHTML='<i class="fa-solid fa-check"></i>Copied!';
+      setTimeout(()=>{ btn.innerHTML='<i class="fa-regular fa-copy"></i>Copy'; },1500);
+    };
+    $('#tShare').onclick=async()=>{
+      const body=`${txt.value}\n\n${mor.value}`.trim();
+      if(!body) return;
+      if(navigator.share) await navigator.share({title:'VOIDWAVE Morse',text:body});
+      else{ navigator.clipboard?.writeText(body); alert('Copied to clipboard!'); }
+    };
+    $('#tClear').onclick=()=>{ txt.value=mor.value=''; };
+
+    // Phrases
+    const phrasesEl=$('#phrases');
+    phrasesEl.innerHTML=PHRASES.map(p=>`<button class="chip" data-v="${p.v}">${p.l}</button>`).join('');
+    phrasesEl.addEventListener('click',e=>{
+      const chip=e.target.closest('.chip'); if(!chip) return;
+      txt.value=chip.dataset.v; txt.dispatchEvent(new Event('input'));
+    });
+
+    Keyboard.init(txt);
+  }
+};
+
+// ─── Keyer ────────────────────────────────────────────────────────────────────
+const Keyer = {
+  buf:'', down:false, t0:0, lastUp:0, durations:[],
+  press(){
+    if(this.down) return;
+    Sound.stop(); this.down=true;
+    const now=performance.now(), gap=now-this.lastUp, u=Settings.unit;
+    if(this.buf&&this.lastUp){
+      if(gap>u*5) this.buf+=' / ';
+      else if(gap>u*2) this.buf+=' ';
+    }
+    this.t0=now;
+    $('#pad').classList.add('on'); Lamp(true); Sound.tone(true);
+    if(navigator.vibrate) navigator.vibrate(10);
+  },
+  release(){
+    if(!this.down) return;
+    this.down=false;
+    const now=performance.now(), dur=now-this.t0;
+    this.buf+=dur<Settings.unit*2?'.':'-';
+    this.lastUp=now;
+    this.durations.push(dur);
+    if(this.durations.length>8) this.durations.shift();
+    const avg=this.durations.reduce((a,b)=>a+b,0)/this.durations.length;
+    const est=Math.round(1200/avg);
+    if(est>0&&est<200){
+      $('#keyerWpm').textContent=est;
+      $('#keyerSpeed').style.display='flex';
+    }
+    $('#pad').classList.remove('on'); Lamp(false); Sound.tone(false);
+    this.show();
+  },
+  show(){
+    $('#kMor').textContent=this.buf;
+    $('#kTxt').textContent=Morse.decode(this.buf);
+  },
+  reset(buf=''){
+    this.buf=buf; this.lastUp=0; this.durations=[];
+    $('#keyerSpeed').style.display='none';
+    this.show();
+  },
+  init(){
+    const pad=$('#pad');
+    pad.addEventListener('pointerdown',e=>{ pad.setPointerCapture(e.pointerId); this.press(); });
+    ['pointerup','pointercancel'].forEach(t=>pad.addEventListener(t,()=>this.release()));
+    const active=e=>e.code==='Space'&&$('#key').classList.contains('active')&&!/TEXTAREA|BUTTON|INPUT/.test(e.target.tagName);
+    addEventListener('keydown',e=>{ if(active(e)){ e.preventDefault(); if(!e.repeat) this.press(); } });
+    addEventListener('keyup',e=>{ if(active(e)) this.release(); });
+
+    bindPlay($('#kPlay'),()=>this.buf);
+    $('#kFlash').onclick=()=>Flash.play(this.buf);
+    $('#kVibe').onclick=()=>{ if(!Vibe.play(this.buf)) alert('Vibration not supported on this device.'); };
+    $('#kWav').onclick=()=>Sound.download(this.buf);
+    $('#kBack').onclick=()=>this.reset(this.buf.trimEnd().slice(0,-1).trimEnd());
+    $('#kClear').onclick=()=>this.reset();
+    $('#kSend').onclick=()=>{
+      History.add(Morse.decode(this.buf), this.buf);
+      const mor=$('#mor'); mor.value=this.buf; mor.dispatchEvent(new Event('input'));
+      Tabs.go('translate');
+    };
+  }
+};
+
+// ─── Analyser ─────────────────────────────────────────────────────────────────
+const Analyser = {
+  stream:null, node:null, raf:0,
+  decode(runs){
+    const merge=list=>list.reduce((acc,x)=>{
+      const last=acc[acc.length-1];
+      if(last&&last.on===x.on) last.d+=x.d; else acc.push({...x});
+      return acc;
+    },[]);
+    let r=merge(runs);
+    for(let i=0;i<3;i++) r=merge(r.map(x=>x.d<20?{on:!x.on,d:x.d}:x));
+    while(r.length&&!r[0].on) r.shift();
+    while(r.length&&!r[r.length-1].on) r.pop();
+    const ons=r.filter(x=>x.on).map(x=>x.d);
+    if(!ons.length) return {morse:'',unit:0};
+    const lo=Math.min(...ons), hi=Math.max(...ons);
+    const shorts=hi/lo<2?ons:ons.filter(d=>d<Math.sqrt(lo*hi));
+    const unit=shorts.reduce((a,b)=>a+b,0)/shorts.length;
+    const morse=r.map(x=>{
+      if(x.on) return x.d<unit*2?'.':'-';
+      return x.d<unit*2?'':x.d<unit*5?' ':' / ';
+    }).join('');
+    return {morse,unit};
+  },
+  show({morse,unit}){
+    $('#aMor').textContent=morse;
+    $('#aTxt').textContent=Morse.decode(morse);
+    $('#aStat').innerHTML=unit
+      ?`<span><i class="fa-solid fa-gauge-high"></i> ~${Math.round(1200/unit)} WPM</span><span><i class="fa-solid fa-ruler-horizontal"></i> unit ${Math.round(unit)} ms</span>`
+      :'';
+  },
+  draw(arr,floor=0.0001){
+    const canvas=$('#scope'), ratio=devicePixelRatio||1;
+    const w=canvas.width=canvas.clientWidth*ratio;
+    const h=canvas.height=canvas.clientHeight*ratio;
+    const g=canvas.getContext('2d');
+    const bins=Math.min(arr.length,160); if(!bins) return;
+    const size=arr.length/bins; let max=floor;
+    arr.forEach(v=>{ max=Math.max(max,v); });
+    const grad=g.createLinearGradient(0,0,w,0);
+    grad.addColorStop(0,'#5ef2ff'); grad.addColorStop(1,'#9b6bff');
+    g.fillStyle=grad;
+    for(let i=0;i<bins;i++){
+      let v=0;
+      for(let j=Math.floor(i*size);j<Math.floor((i+1)*size);j++) v=Math.max(v,arr[j]);
+      const bh=Math.max(2*ratio,v/max*h*0.9);
+      g.fillRect(i*w/bins+1,(h-bh)/2,w/bins-2,bh);
+    }
+  },
+  async file(file){
+    if(!file) return;
+    $('#aName').textContent=file.name;
+    try{
+      const buf=await Sound.context().decodeAudioData(await file.arrayBuffer());
+      const data=buf.getChannelData(0);
+      const win=Math.max(1,Math.round(buf.sampleRate*0.01));
+      const env=[];
+      for(let i=0;i+win<=data.length;i+=win){
+        let s=0; for(let j=i;j<i+win;j++) s+=data[j]*data[j];
+        env.push(Math.sqrt(s/win));
+      }
+      let max=0; env.forEach(v=>{ max=Math.max(max,v); });
+      this.draw(env);
+      if(max<0.003) return this.show({morse:'',unit:0});
+      const runs=[];
+      env.forEach(v=>{ const on=v>max*0.35,last=runs[runs.length-1]; if(last&&last.on===on) last.d+=10; else runs.push({on,d:10}); });
+      this.show(this.decode(runs));
+    } catch{ $('#aTxt').textContent='This audio file could not be read.'; }
+  },
+  async mic(){
+    if(this.stream) return this.stopMic();
+    try{ this.stream=await navigator.mediaDevices.getUserMedia({audio:true}); }
+    catch{ $('#aTxt').textContent='Microphone access was denied.'; return; }
+    const analyser=Sound.context().createAnalyser(); analyser.fftSize=1024;
+    this.node=Sound.context().createMediaStreamSource(this.stream);
+    this.node.connect(analyser);
+    const buf=new Float32Array(analyser.fftSize);
+    let runs=[], state=false, last=performance.now(), peak=0, hist=[];
+    const btn=$('#aMic'); btn.classList.add('rec'); $('span',btn).textContent='Stop listening';
+    const tick=()=>{
+      analyser.getFloatTimeDomainData(buf);
+      let s=0; for(const v of buf) s+=v*v;
+      const rms=Math.sqrt(s/buf.length);
+      peak=Math.max(rms,peak*0.998);
+      const on=rms>Math.max(0.02,peak*0.45);
+      if(on!==state){
+        const now=performance.now();
+        runs=[...runs,{on:state,d:now-last}].slice(-400);
+        last=now; state=on; Lamp(on); this.show(this.decode(runs));
+      }
+      hist.push(rms); if(hist.length>160) hist.shift();
+      this.draw(hist,0.05);
+      this.raf=requestAnimationFrame(tick);
+    };
+    tick();
+  },
+  stopMic(){
+    cancelAnimationFrame(this.raf);
+    this.stream.getTracks().forEach(t=>t.stop());
+    this.node.disconnect(); this.stream=null; Lamp(false);
+    const btn=$('#aMic'); btn.classList.remove('rec'); $('span',btn).textContent='Listen live';
+  },
+  init(){
+    $('#aFile').onchange=e=>this.file(e.target.files[0]);
+    $('#aMic').onclick=()=>this.mic();
+    const drop=$('#drop');
+    ['dragenter','dragover'].forEach(t=>drop.addEventListener(t,e=>{ e.preventDefault(); drop.classList.add('over'); }));
+    ['dragleave','drop'].forEach(t=>drop.addEventListener(t,e=>{ e.preventDefault(); drop.classList.remove('over'); }));
+    drop.addEventListener('drop',e=>this.file(e.dataTransfer.files[0]));
+    $('#aCopy').onclick=()=>{
+      navigator.clipboard?.writeText($('#aTxt').textContent);
+      const b=$('#aCopy'); b.innerHTML='<i class="fa-solid fa-check"></i>Copied!';
+      setTimeout(()=>{ b.innerHTML='<i class="fa-regular fa-copy"></i>Copy decoded'; },1500);
+    };
+    $('#aSend').onclick=()=>{
+      const mor=$('#aMor').textContent;
+      if(!mor.trim()) return;
+      History.add($('#aTxt').textContent,mor);
+      const morField=$('#mor'); morField.value=mor; morField.dispatchEvent(new Event('input'));
+      Tabs.go('translate');
+    };
+  }
+};
+
+// ─── NATO ─────────────────────────────────────────────────────────────────────
+const NATO=[
+  ['A','Alfa'],['B','Bravo'],['C','Charlie'],['D','Delta'],['E','Echo'],
+  ['F','Foxtrot'],['G','Golf'],['H','Hotel'],['I','India'],['J','Juliet'],
+  ['K','Kilo'],['L','Lima'],['M','Mike'],['N','November'],['O','Oscar'],
+  ['P','Papa'],['Q','Quebec'],['R','Romeo'],['S','Sierra'],['T','Tango'],
+  ['U','Uniform'],['V','Victor'],['W','Whiskey'],['X','X-ray'],['Y','Yankee'],['Z','Zulu']
+];
+
+// ─── Speed test ───────────────────────────────────────────────────────────────
+const SpeedTest = {
+  current:null, right:0, wrong:0,
+  pools:{
+    easy:['PARIS','THE','AND','BUT','FOR','CQ','QSL','HELLO','ROGER','OVER','CALL','WAVE',
+      'CODE','SEND','HELP','STOP','BACK','TEST','VOIDWAVE','MORSE'],
+    prowords:['CQ','DE','AR','SK','QSL','QTH','QRM','QRN','QRZ','SOS','73','88','QSB','QRT','QRV'],
+    random:[] // built on demand
+  },
+  pickWord(){
+    const diff=$('#stDiff').value;
+    if(diff==='random'){
+      const letters='ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+      const len=3+Math.floor(Math.random()*4);
+      return Array.from({length:len},()=>letters[Math.floor(Math.random()*26)]).join('');
+    }
+    const pool=this.pools[diff];
+    return pool[Math.floor(Math.random()*pool.length)];
+  },
+  play(){
+    this.current=this.pickWord();
+    $('#stInput').value='';
+    const r=$('#stResult'); r.style.display='none'; r.className='st-result';
+    Sound.play(Morse.encode(this.current));
+    $('#stScore').style.display='inline-flex';
+  },
+  submit(){
+    if(!this.current) return;
+    const val=$('#stInput').value.trim().toUpperCase();
+    if(!val) return;
+    const r=$('#stResult'); r.style.display='block';
+    if(val===this.current){
+      this.right++;
+      r.textContent=`✓ Correct! "${this.current}"`;
+      r.className='st-result ok';
+    } else {
+      this.wrong++;
+      r.textContent=`✗ You typed "${val}" — answer was "${this.current}"`;
+      r.className='st-result bad';
+    }
+    $('#stRight').textContent=this.right;
+    $('#stWrong').textContent=this.wrong;
+    setTimeout(()=>this.play(),1800);
+  },
+  init(){
+    $('#stStart').onclick=()=>this.play();
+    $('#stReplay').onclick=()=>this.current&&Sound.play(Morse.encode(this.current));
+    $('#stInput').addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); this.submit(); } });
+  }
+};
+
+// ─── Learn ────────────────────────────────────────────────────────────────────
+const Learn = {
+  keys:Object.keys(Morse.table),
+  on:false, target:null, score:0, streak:0, best:0,
+  getDiffPool(){
+    const d=$('#qDiff').value;
+    if(d==='basic') return this.keys.filter(k=>/[A-Z]/.test(k));
+    if(d==='num') return this.keys.filter(k=>/[A-Z0-9]/.test(k));
+    return this.keys;
+  },
+  init(){
+    $('#tiles').innerHTML=this.keys.map((k,i)=>
+      `<button class="tile" data-i="${i}"><span>${k.replace('&','&amp;').replace('"','&quot;')}</span><span>${Morse.glyph(Morse.table[k])}</span></button>`
+    ).join('');
+    $('#tiles').addEventListener('click',e=>{
+      const tile=e.target.closest('.tile'); if(!tile) return;
+      const k=this.keys[tile.dataset.i];
+      if(this.on) this.guess(k,tile); else Sound.play(Morse.table[k]);
+    });
+    $('#qToggle').onclick=()=>this.toggle();
+    $('#qReplay').onclick=()=>this.target&&Sound.play(Morse.table[this.target]);
+
+    // NATO grid
+    $('#natoGrid').innerHTML=NATO.map(([l,w])=>
+      `<div class="nato-item" data-l="${l}"><span class="nato-l">${l}</span><span class="nato-w">${w}</span><span class="nato-m">${Morse.table[l]}</span></div>`
+    ).join('');
+    $('#natoGrid').addEventListener('click',e=>{
+      const item=e.target.closest('.nato-item'); if(!item) return;
+      Sound.play(Morse.table[item.dataset.l]);
+    });
+
+    SpeedTest.init();
+  },
+  toggle(){
+    this.on=!this.on;
+    $('#qToggle span').textContent=this.on?'Stop ear training':'Start ear training';
+    this.score=this.streak=0;
+    this.target=null;
+    $('#scoreBadge').style.display=this.on?'inline-flex':'none';
+    if(this.on) this.next(); else $('#qStatus').textContent='';
+  },
+  next(){
+    const pool=this.getDiffPool();
+    this.target=pool[Math.floor(Math.random()*pool.length)];
+    Sound.play(Morse.table[this.target]);
+    $('#qStatus').textContent='Listen and tap the character you hear…';
+  },
+  guess(k,tile){
+    if(!this.target) return;
+    if(k===this.target){
+      this.score++; this.streak++;
+      if(this.streak>this.best) this.best=this.streak;
+      this.target=null;
+      tile.classList.add('ok');
+      $('#scoreNum').textContent=this.score;
+      $('#streakNum').textContent=this.streak;
+      $('#bestNum').textContent=this.best;
+      $('#qStatus').textContent='✓ Correct!';
+      setTimeout(()=>{ tile.classList.remove('ok'); if(this.on) this.next(); },800);
+    } else {
+      this.streak=0;
+      tile.classList.add('bad');
+      $('#streakNum').textContent=0;
+      $('#qStatus').textContent='✗ Try again';
+      setTimeout(()=>tile.classList.remove('bad'),500);
+    }
+  }
+};
+
+// ─── QSO reference ────────────────────────────────────────────────────────────
+const QSO=[
+  ['CQ','Calling any station'],['DE','From (this station)'],['AR','End of message'],
+  ['SK','End of contact / silent key'],['BK','Break — invite response'],['BTU','Back to you'],
+  ['QRA','What is your callsign?'],['QRB','How far are you?'],['QRG','Exact frequency?'],
+  ['QRM','Interference from other stations'],['QRN','Static interference'],
+  ['QRO','Increase power'],['QRP','Decrease power / low power operation'],
+  ['QRQ','Send faster'],['QRS','Send more slowly'],['QRT','Stop sending'],
+  ['QRU','Nothing for you'],['QRV','Ready to operate'],['QRZ','Who is calling me?'],
+  ['QSB','Signal fading'],['QSL','I confirm receipt'],['QSO','Contact / communication'],
+  ['QSP','Relay message to…'],['QST','General call to all stations'],
+  ['QSX','I am listening on…'],['QSY','Change to frequency…'],['QTH','My location is…'],
+  ['73','Best regards'],['88','Love and kisses'],
+];
+
+// ─── Tools ────────────────────────────────────────────────────────────────────
+const Tools = {
+  init(){
+    // QSO table
+    $('#qsoTable').innerHTML=QSO.map(([code,desc])=>
+      `<div class="qso-code" data-c="${code}" title="Click to hear">${code}</div><div class="qso-desc">${desc}</div>`
+    ).join('');
+    $('#qsoTable').addEventListener('click',e=>{
+      const el=e.target.closest('.qso-code'); if(!el) return;
+      Sound.play(Morse.encode(el.dataset.c));
+    });
+
+    // Flash tool
+    $('#flashPlay').onclick=()=>{
+      const t=$('#flashTxt').value.trim(); if(!t) return;
+      Flash.play(Morse.encode(t));
+    };
+    $('#flashStop').onclick=()=>Flash.stop();
+
+    // Vibration tool
+    $('#vibPlay').onclick=()=>{
+      const t=$('#vibTxt').value.trim(); if(!t) return;
+      const morse=Morse.encode(t);
+      const status=$('#vibStatus');
+      if(!Vibe.play(morse)){ status.textContent='⚠ Vibration not supported on this device.'; return; }
+      const dur=Morse.timeline(morse,Settings.unit).reduce((a,s)=>a+s.ms,0);
+      status.textContent='Vibrating…';
+      setTimeout(()=>{ status.textContent=''; },dur+500);
+    };
+
+    History.init();
+  }
+};
+
+// ─── SOS ──────────────────────────────────────────────────────────────────────
+const SOS = {
+  active:false,
+  SOS_MORSE:'... --- ...',
+  init(){
+    const btn=$('#sosBtn');
+    btn.addEventListener('click',()=>{
+      if(this.active){
+        this.stop(); return;
+      }
+      this.active=true; btn.classList.add('on');
+      Sound.play(this.SOS_MORSE,()=>{ this.active=false; btn.classList.remove('on'); });
+      Flash.play(this.SOS_MORSE);
+      Vibe.play(this.SOS_MORSE);
+    });
+  },
+  stop(){
+    this.active=false; $('#sosBtn').classList.remove('on');
+    Sound.stop(); Flash.stop(); Vibe.stop();
+  }
+};
+
+// ─── Tabs ─────────────────────────────────────────────────────────────────────
+const Tabs = {
+  go(id){
+    $$('.tab').forEach(t=>t.classList.toggle('active',t.id===id));
+    $$('nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===id));
+    Sound.stop(); Sound.tone(false); Flash.stop();
+    if(id!=='analyse'&&Analyser.stream) Analyser.stopMic();
+  },
+  init(){ $$('nav button').forEach(b=>b.addEventListener('click',()=>this.go(b.dataset.tab))); }
+};
+
+// ─── Boot ─────────────────────────────────────────────────────────────────────
+Settings.init();
+Tabs.init();
+Translator.init();
+Keyer.init();
+Analyser.init();
+Learn.init();
+Tools.init();
+SOS.init();
+</script>
+</body>
+</html>
